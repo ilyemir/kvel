@@ -700,6 +700,8 @@ impl VigilApp {
         let mut help = false;
         let mut escape = false;
         let mut cycle_sound = false;
+        let mut toggle_mute = false;
+        let mut vol_delta: f32 = 0.0;
         let mut subject_key: Option<usize> = None;
 
         ctx.input(|i| {
@@ -735,6 +737,15 @@ impl VigilApp {
             }
             if i.key_pressed(Key::M) {
                 cycle_sound = true;
+            }
+            if i.key_pressed(Key::U) {
+                toggle_mute = true;
+            }
+            if i.key_pressed(Key::Minus) {
+                vol_delta -= 0.1;
+            }
+            if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
+                vol_delta += 0.1;
             }
             if i.key_pressed(Key::Questionmark) || i.key_pressed(Key::F1) {
                 help = true;
@@ -813,6 +824,29 @@ impl VigilApp {
                 self.theme.palette().accent_sweep,
                 now,
             );
+        }
+        if toggle_mute {
+            self.audio.toggle_mute();
+            let msg = if self.audio.is_muted() {
+                self.tr("Sound muted", "Ses kapatıldı")
+            } else {
+                self.tr("Sound unmuted", "Ses açıldı")
+            };
+            self.show_toast(msg, self.theme.palette().accent_sweep, now);
+        }
+        if vol_delta.abs() > 0.001 {
+            let next_vol = (self.audio.volume() + vol_delta).clamp(0.0, 1.0);
+            if vol_delta > 0.0 && self.audio.is_muted() {
+                self.audio.toggle_mute();
+            }
+            self.audio.set_volume(next_vol);
+            let pct = (next_vol * 100.0).round() as u32;
+            let msg = if self.lang == Lang::En {
+                format!("Volume: {pct}%")
+            } else {
+                format!("Ses: %{pct}")
+            };
+            self.show_toast(msg, self.theme.palette().accent_sweep, now);
         }
         if let Some(idx) = subject_key
             && idx < self.journal.subjects().len()
@@ -1155,16 +1189,30 @@ impl VigilApp {
                     (Phase::Focus, StudyMode::Chronometer) => ((elapsed % 60.0) / 60.0) as f32,
                 };
                 let bar_w = if self.zen_mode { 240.0 } else { 360.0 };
-                let (bar_r, _) = ui.allocate_exact_size(vec2(bar_w, 3.0), Sense::hover());
-                ui.painter()
-                    .rect_filled(bar_r, CornerRadius::ZERO, p.hairline.gamma_multiply(0.75));
-                if prog_frac > 0.0 {
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(bar_r.min, vec2(bar_r.width() * prog_frac, 3.0)),
-                        CornerRadius::ZERO,
-                        if deep { p.deep_flow } else { p.accent_sweep },
-                    );
-                }
+                ui.horizontal(|ui| {
+                    let (bar_r, _) = ui.allocate_exact_size(vec2(bar_w, 3.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(bar_r, CornerRadius::ZERO, p.hairline.gamma_multiply(0.75));
+                    if prog_frac > 0.0 {
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(bar_r.min, vec2(bar_r.width() * prog_frac, 3.0)),
+                            CornerRadius::ZERO,
+                            if deep { p.deep_flow } else { p.accent_sweep },
+                        );
+                    }
+                    if !self.zen_mode && !self.drawer_open {
+                        let note_hint = self.tr("Add session note...", "Görev notu ekle...");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_sized(
+                                [220.0, 20.0],
+                                TextEdit::singleline(&mut self.note_input)
+                                    .frame(Frame::new().fill(Color32::TRANSPARENT))
+                                    .hint_text(note_hint)
+                                    .font(FontId::proportional(12.2)),
+                            );
+                        });
+                    }
+                });
 
                 ui.add_space(10.0);
 
@@ -1277,15 +1325,40 @@ impl VigilApp {
                                 self.audio.play_pusher_click();
                             }
 
-                            let note_hint = self.tr("Add session note...", "Görev notu ekle...");
-                            ui.add_space(10.0);
-                            ui.add_sized(
-                                [230.0, 26.0],
-                                TextEdit::singleline(&mut self.note_input)
-                                    .frame(Frame::new().fill(Color32::TRANSPARENT))
-                                    .hint_text(note_hint)
-                                    .font(FontId::proportional(12.5)),
-                            );
+                            ui.add_space(6.0);
+                            let mut vol = self.audio.volume();
+                            let vol_pct = (vol * 100.0).round() as u32;
+                            let vol_tip = if self.lang == Lang::En {
+                                format!("Background volume: {vol_pct}% (- / +)")
+                            } else {
+                                format!("Arka plan sesi: %{vol_pct} (- / +)")
+                            };
+                            if ui
+                                .add_sized(
+                                    [76.0, 20.0],
+                                    egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false),
+                                )
+                                .on_hover_text(vol_tip)
+                                .changed()
+                            {
+                                if vol > 0.01 && self.audio.is_muted() {
+                                    self.audio.toggle_mute();
+                                }
+                                self.audio.set_volume(vol);
+                            }
+
+                            ui.add_space(4.0);
+                            let mute_lbl = if self.audio.is_muted() {
+                                self.tr("Unmute", "Aç")
+                            } else {
+                                self.tr("Mute", "Sus")
+                            };
+                            if quiet_action(ui, mute_lbl, p)
+                                .on_hover_text(self.tr("Mute / Unmute (U)", "Sesi kapat / aç (U)"))
+                                .clicked()
+                            {
+                                self.audio.toggle_mute();
+                            }
                         });
                     }
                 });
@@ -1713,9 +1786,16 @@ impl VigilApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_sized([72.0, 14.0], egui::Slider::new(&mut master_vol, 0.0..=1.0).show_value(false))
-                    .on_hover_text(self.tr("Master volume", "Ana ses seviyesi"))
+                    .on_hover_text(if self.lang == Lang::En {
+                        format!("Master volume: {}% (- / +)", (master_vol * 100.0).round() as u32)
+                    } else {
+                        format!("Ana ses seviyesi: %{} (- / +)", (master_vol * 100.0).round() as u32)
+                    })
                     .changed()
                 {
+                    if master_vol > 0.01 && self.audio.is_muted() {
+                        self.audio.toggle_mute();
+                    }
                     self.audio.set_volume(master_vol);
                 }
                 if text_nav_button(
@@ -2120,7 +2200,7 @@ impl VigilApp {
 
     fn draw_help_window(&mut self, ctx: &egui::Context, p: Palette) {
         let mut open = self.show_help;
-        let rows: [(&str, &str); 13] = if self.lang == Lang::En {
+        let rows: [(&str, &str); 15] = if self.lang == Lang::En {
             [
                 ("Space", "Start / Pause"),
                 ("Tab", "Toggle journal, tasks & mixer drawer"),
@@ -2132,6 +2212,8 @@ impl VigilApp {
                 ("S / Enter", "Save session"),
                 ("R", "Reset"),
                 ("M", "Cycle sound mix"),
+                ("U", "Mute / Unmute background sound"),
+                ("- / +", "Volume down / up"),
                 ("1-9", "Select subject"),
                 ("Z", "Zen compact mode (640x360)"),
                 ("P", "Always on top"),
@@ -2148,6 +2230,8 @@ impl VigilApp {
                 ("S / Enter", "Oturumu kaydet"),
                 ("R", "Sıfırla"),
                 ("M", "Ses karışımını değiştir"),
+                ("U", "Arka plan sesini kapat / aç"),
+                ("- / +", "Sesi kıs / aç"),
                 ("1-9", "Ders seçimi"),
                 ("Z", "Zen kompakt mod (640x360)"),
                 ("P", "Her zaman üstte tut"),
