@@ -110,19 +110,27 @@ impl VigilApp {
             demo_mode,
             demo_time_secs,
         ) = match demo {
-            None => (
-                ThemeKind::Knight,
-                ChronometerEngine::default(),
-                AudioEngine::new(),
-                Journal::load(),
-                0,
-                String::new(),
-                false,
-                DrawerTab::Tasks,
-                false,
-                false,
-                0.0,
-            ),
+            None => {
+                let journal = Journal::load();
+                let aud = AudioEngine::new();
+                aud.set_volume(journal.audio_volume());
+                if journal.audio_muted() {
+                    aud.toggle_mute();
+                }
+                (
+                    ThemeKind::Knight,
+                    ChronometerEngine::default(),
+                    aud,
+                    journal,
+                    0,
+                    String::new(),
+                    false,
+                    DrawerTab::Tasks,
+                    false,
+                    false,
+                    0.0,
+                )
+            }
             Some(DemoShot::Knight) => {
                 let mut eng = ChronometerEngine::new(StudyMode::Flowmodoro { ratio: 5.0 });
                 eng.seed_demo_state(2322.6, demo_laps_four(), vec![914.2]);
@@ -742,10 +750,10 @@ impl VigilApp {
                 toggle_mute = true;
             }
             if i.key_pressed(Key::Minus) {
-                vol_delta -= 0.1;
+                vol_delta -= 0.05;
             }
             if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
-                vol_delta += 0.1;
+                vol_delta += 0.05;
             }
             if i.key_pressed(Key::Questionmark) || i.key_pressed(Key::F1) {
                 help = true;
@@ -827,6 +835,9 @@ impl VigilApp {
         }
         if toggle_mute {
             self.audio.toggle_mute();
+            if !self.demo_mode {
+                self.journal.set_audio_muted(self.audio.is_muted());
+            }
             let msg = if self.audio.is_muted() {
                 self.tr("Sound muted", "Ses kapatıldı")
             } else {
@@ -838,8 +849,14 @@ impl VigilApp {
             let next_vol = (self.audio.volume() + vol_delta).clamp(0.0, 1.0);
             if vol_delta > 0.0 && self.audio.is_muted() {
                 self.audio.toggle_mute();
+                if !self.demo_mode {
+                    self.journal.set_audio_muted(false);
+                }
             }
             self.audio.set_volume(next_vol);
+            if !self.demo_mode {
+                self.journal.set_audio_volume(next_vol);
+            }
             let pct = (next_vol * 100.0).round() as u32;
             let msg = if self.lang == Lang::En {
                 format!("Volume: {pct}%")
@@ -1327,28 +1344,40 @@ impl VigilApp {
 
                             ui.add_space(6.0);
                             let mut vol = self.audio.volume();
+                            let muted = self.audio.is_muted();
                             let vol_pct = (vol * 100.0).round() as u32;
+                            ui.label(
+                                RichText::new(if self.lang == Lang::En {
+                                    format!("{vol_pct:>3}%")
+                                } else {
+                                    format!("%{vol_pct:>3}")
+                                })
+                                .font(FontId::monospace(11.0))
+                                .color(if muted { p.text_muted } else { p.text_secondary }),
+                            );
+                            ui.add_space(2.0);
                             let vol_tip = if self.lang == Lang::En {
-                                format!("Background volume: {vol_pct}% (- / +)")
+                                format!("Background volume: {vol_pct}% (drag, scroll, or - / +)")
                             } else {
-                                format!("Arka plan sesi: %{vol_pct} (- / +)")
+                                format!("Arka plan sesi: %{vol_pct} (sürükle, kaydır veya - / +)")
                             };
-                            if ui
-                                .add_sized(
-                                    [76.0, 20.0],
-                                    egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false),
-                                )
-                                .on_hover_text(vol_tip)
-                                .changed()
-                            {
-                                if vol > 0.01 && self.audio.is_muted() {
+                            let (changed, commit) =
+                                pixel_volume_slider(ui, &mut vol, muted, 118.0, p, &vol_tip);
+                            if changed {
+                                if vol > 0.005 && self.audio.is_muted() {
                                     self.audio.toggle_mute();
+                                    if !self.demo_mode {
+                                        self.journal.set_audio_muted(false);
+                                    }
                                 }
                                 self.audio.set_volume(vol);
                             }
+                            if commit && !self.demo_mode {
+                                self.journal.set_audio_volume(vol);
+                            }
 
                             ui.add_space(4.0);
-                            let mute_lbl = if self.audio.is_muted() {
+                            let mute_lbl = if muted {
                                 self.tr("Unmute", "Aç")
                             } else {
                                 self.tr("Mute", "Sus")
@@ -1358,6 +1387,9 @@ impl VigilApp {
                                 .clicked()
                             {
                                 self.audio.toggle_mute();
+                                if !self.demo_mode {
+                                    self.journal.set_audio_muted(self.audio.is_muted());
+                                }
                             }
                         });
                     }
@@ -1777,6 +1809,8 @@ impl VigilApp {
 
     fn draw_sound_mixer(&mut self, ui: &mut egui::Ui, p: Palette) {
         let mut master_vol = self.audio.volume();
+        let muted = self.audio.is_muted();
+        let vol_pct = (master_vol * 100.0).round() as u32;
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(self.tr("Sound Mixer", "Ses Mikseri"))
@@ -1784,33 +1818,50 @@ impl VigilApp {
                     .color(p.text_primary),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_sized([72.0, 14.0], egui::Slider::new(&mut master_vol, 0.0..=1.0).show_value(false))
-                    .on_hover_text(if self.lang == Lang::En {
-                        format!("Master volume: {}% (- / +)", (master_vol * 100.0).round() as u32)
+                ui.label(
+                    RichText::new(if self.lang == Lang::En {
+                        format!("{vol_pct:>3}%")
                     } else {
-                        format!("Ana ses seviyesi: %{} (- / +)", (master_vol * 100.0).round() as u32)
+                        format!("%{vol_pct:>3}")
                     })
-                    .changed()
-                {
-                    if master_vol > 0.01 && self.audio.is_muted() {
+                    .font(FontId::monospace(10.0))
+                    .color(if muted { p.text_muted } else { p.text_secondary }),
+                );
+                let vol_tip = if self.lang == Lang::En {
+                    format!("Master volume: {vol_pct}% (drag, scroll, or - / +)")
+                } else {
+                    format!("Ana ses seviyesi: %{vol_pct} (sürükle, kaydır veya - / +)")
+                };
+                let (changed, commit) =
+                    pixel_volume_slider(ui, &mut master_vol, muted, 96.0, p, &vol_tip);
+                if changed {
+                    if master_vol > 0.005 && self.audio.is_muted() {
                         self.audio.toggle_mute();
+                        if !self.demo_mode {
+                            self.journal.set_audio_muted(false);
+                        }
                     }
                     self.audio.set_volume(master_vol);
                 }
+                if commit && !self.demo_mode {
+                    self.journal.set_audio_volume(master_vol);
+                }
                 if text_nav_button(
                     ui,
-                    if self.audio.is_muted() {
+                    if muted {
                         self.tr("Unmute", "Aç")
                     } else {
                         self.tr("Mute", "Sus")
                     },
-                    self.audio.is_muted(),
+                    muted,
                     p,
                 )
                 .clicked()
                 {
                     self.audio.toggle_mute();
+                    if !self.demo_mode {
+                        self.journal.set_audio_muted(self.audio.is_muted());
+                    }
                 }
                 if text_nav_button(ui, self.tr("World", "Dünya"), false, p)
                     .on_hover_text(self.tr(
@@ -2571,6 +2622,111 @@ fn subject_chip_button(
         p.text_primary,
     );
     resp
+}
+
+fn pixel_volume_slider(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    muted: bool,
+    width: f32,
+    p: Palette,
+    tooltip: &str,
+) -> (bool, bool) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click_and_drag());
+    let resp = resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip);
+
+    let track_pad = 6.0;
+    let track_left = rect.left() + track_pad;
+    let track_w = (rect.width() - track_pad * 2.0).max(12.0);
+    let track_h = 6.0;
+    let track_rect = Rect::from_min_size(
+        pos2(track_left, rect.center().y - track_h * 0.5),
+        vec2(track_w, track_h),
+    );
+
+    let mut changed = false;
+    let mut commit = false;
+
+    if (resp.clicked() || resp.dragged())
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let next = ((pos.x - track_left) / track_w).clamp(0.0, 1.0);
+        if (next - *value).abs() > 0.001 {
+            *value = next;
+            changed = true;
+        }
+        if resp.clicked() {
+            commit = true;
+        }
+    }
+    if resp.drag_stopped() {
+        commit = true;
+    }
+    if resp.hovered() {
+        let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll_y.abs() > 0.5 {
+            let step = if scroll_y > 0.0 { 0.02 } else { -0.02 };
+            let next = (*value + step).clamp(0.0, 1.0);
+            if (next - *value).abs() > 0.001 {
+                *value = next;
+                changed = true;
+                commit = true;
+            }
+        }
+    }
+
+    let painter = ui.painter();
+    let track_bg = Color32::from_rgba_unmultiplied(12, 12, 16, 210);
+    painter.rect_filled(track_rect.expand(1.0), CornerRadius::ZERO, Color32::from_black_alpha(190));
+    painter.rect_filled(track_rect, CornerRadius::ZERO, track_bg);
+
+    let v = value.clamp(0.0, 1.0);
+    let fill_w = track_w * v;
+    let fill_col = if muted {
+        p.text_muted.gamma_multiply(0.45)
+    } else if resp.hovered() || resp.dragged() {
+        blend(p.accent_sweep, p.text_primary, 0.25)
+    } else {
+        p.accent_sweep
+    };
+    if fill_w > 0.5 {
+        painter.rect_filled(
+            Rect::from_min_size(track_rect.min, vec2(fill_w, track_h)),
+            CornerRadius::ZERO,
+            fill_col,
+        );
+    }
+
+    // Subtle quarter notches along the recessed track
+    for q in [0.25_f32, 0.50, 0.75] {
+        let nx = track_left + track_w * q;
+        painter.line_segment(
+            [pos2(nx, track_rect.top()), pos2(nx, track_rect.bottom())],
+            Stroke::new(1.0, Color32::from_black_alpha(120)),
+        );
+    }
+
+    let thumb_x = track_left + fill_w;
+    let thumb_rect = Rect::from_center_size(pos2(thumb_x, rect.center().y), vec2(10.0, 16.0));
+    let thumb_fill = if muted {
+        p.text_muted
+    } else if resp.hovered() || resp.dragged() {
+        p.text_primary
+    } else {
+        blend(p.accent_sweep, p.text_primary, 0.45)
+    };
+    painter.rect_filled(thumb_rect.expand(1.0), CornerRadius::ZERO, Color32::from_black_alpha(230));
+    painter.rect_filled(thumb_rect, CornerRadius::ZERO, thumb_fill);
+    painter.rect_stroke(
+        thumb_rect,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, Color32::from_black_alpha(180)),
+        StrokeKind::Inside,
+    );
+
+    (changed, commit)
 }
 
 fn draw_flat_bar(ui: &mut egui::Ui, frac: f32, fill: Color32, track: Color32, h: f32) {

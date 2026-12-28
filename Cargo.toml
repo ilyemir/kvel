@@ -3,7 +3,7 @@ name = "vigil"
 version = "0.3.0"
 edition = "2024"
 authors = ["ilyemir"]
-description = "Lightweight cross-platform Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, 6-channel procedural DSP sound mixer, and Braille TUI"
+description = "Lightweight cross-platform Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, real CC0 ambient sound mixer, and Braille TUI"
 license = "MIT"
 repository = "https://github.com/ilyemir/vigil"
 readme = "README.md"
@@ -18,7 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 dirs = "7.0"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 egui = "0.38.1"
-rodio = { version = "0.21.1", default-features = false, features = ["playback"] }
+rodio = { version = "0.21.1", default-features = false, features = ["playback", "vorbis"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 crossterm = "0.29.0"
 image = { version = "0.25", default-features = false, features = ["png"] }

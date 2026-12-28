@@ -86,6 +86,14 @@ struct JournalData {
     tasks: Vec<StudyTask>,
     #[serde(default)]
     lang: Lang,
+    #[serde(default = "default_audio_volume")]
+    audio_volume: f32,
+    #[serde(default)]
+    audio_muted: bool,
+}
+
+fn default_audio_volume() -> f32 {
+    0.45
 }
 
 impl Default for JournalData {
@@ -97,6 +105,8 @@ impl Default for JournalData {
             sessions: Vec::new(),
             tasks: Vec::new(),
             lang: Lang::En,
+            audio_volume: default_audio_volume(),
+            audio_muted: false,
         }
     }
 }
@@ -331,6 +341,8 @@ impl Journal {
                 sessions,
                 tasks,
                 lang: Lang::En,
+                audio_volume: default_audio_volume(),
+                audio_muted: false,
             },
         }
     }
@@ -412,6 +424,24 @@ impl Journal {
 
     pub fn set_lang(&mut self, lang: Lang) {
         self.data.lang = lang;
+        let _ = self.save();
+    }
+
+    pub fn audio_volume(&self) -> f32 {
+        self.data.audio_volume.clamp(0.0, 1.0)
+    }
+
+    pub fn set_audio_volume(&mut self, v: f32) {
+        self.data.audio_volume = v.clamp(0.0, 1.0);
+        let _ = self.save();
+    }
+
+    pub fn audio_muted(&self) -> bool {
+        self.data.audio_muted
+    }
+
+    pub fn set_audio_muted(&mut self, muted: bool) {
+        self.data.audio_muted = muted;
         let _ = self.save();
     }
 
@@ -1077,6 +1107,23 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&waybar).unwrap();
         assert_eq!(parsed["class"], "deep-flow");
         assert!(parsed["text"].as_str().unwrap().contains("42:10"));
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn audio_settings_persist_across_reload() {
+        let path = temp_path("audio_settings");
+        let mut j = Journal::load_from(&path);
+        assert!((j.audio_volume() - 0.45).abs() < 0.001);
+        assert!(!j.audio_muted());
+
+        j.set_audio_volume(0.32);
+        j.set_audio_muted(true);
+
+        let loaded = Journal::load_from(&path);
+        assert!((loaded.audio_volume() - 0.32).abs() < 0.001);
+        assert!(loaded.audio_muted());
 
         let _ = fs::remove_file(&path);
     }

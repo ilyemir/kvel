@@ -1,6 +1,7 @@
 use crate::theme::{Lang, ThemeKind};
-use rodio::{ChannelCount, OutputStream, OutputStreamBuilder, SampleRate, Source};
+use rodio::{ChannelCount, Decoder, OutputStream, OutputStreamBuilder, SampleRate, Source};
 use std::f32::consts::TAU;
+use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -9,8 +10,62 @@ pub const SAMPLE_RATE: u32 = 48_000;
 pub const SCOPE_LEN: usize = 128;
 const SCOPE_DECIMATE: usize = 375;
 pub const CHANNEL_COUNT: usize = 6;
+pub const DEFAULT_VOLUME: f32 = 0.45;
 
-/// Six independently mixable procedural 48 kHz ambient channels.
+// Real CC0 / Public Domain recordings embedded as 48 kHz stereo Ogg Vorbis.
+const CAMPFIRE_OGG: &[u8] = include_bytes!("../assets/audio/campfire.ogg");
+const RAIN_OGG: &[u8] = include_bytes!("../assets/audio/rain.ogg");
+const CAT_PURR_OGG: &[u8] = include_bytes!("../assets/audio/cat_purr.ogg");
+const AMBIENT_DEEP_OGG: &[u8] = include_bytes!("../assets/audio/ambient_deep.ogg");
+const BELL_OGG: &[u8] = include_bytes!("../assets/audio/bell.ogg");
+
+/// Perceptual volume curve mapping slider `0.0..=1.0` to comfortable audio gain.
+/// Mid-slider (~0.50) sits around -21 dB RMS instead of blasting the user at 1-3%.
+pub fn perceptual_gain(slider: f32) -> f32 {
+    let s = slider.clamp(0.0, 1.0);
+    if s <= 0.001 {
+        0.0
+    } else {
+        s.powf(2.6) * 0.55
+    }
+}
+
+/// Decodes an embedded Ogg Vorbis clip into interleaved 48 kHz stereo frames.
+fn decode_ogg_stereo_48k(bytes: &'static [u8]) -> Vec<(f32, f32)> {
+    let Ok(decoder) = Decoder::new(Cursor::new(bytes)) else {
+        return Vec::new();
+    };
+    let channels = decoder.channels().max(1) as usize;
+    let src_rate = decoder.sample_rate().max(1);
+    let raw: Vec<f32> = decoder.collect();
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let src_frames = raw.len() / channels;
+    let mut stereo = Vec::with_capacity(src_frames);
+    for i in 0..src_frames {
+        let base = i * channels;
+        let l = raw[base];
+        let r = if channels >= 2 { raw[base + 1] } else { l };
+        stereo.push((l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0)));
+    }
+    if src_rate == SAMPLE_RATE || stereo.len() < 2 {
+        return stereo;
+    }
+    let dst_frames = ((stereo.len() as u64 * SAMPLE_RATE as u64) / src_rate as u64) as usize;
+    let mut resampled = Vec::with_capacity(dst_frames);
+    for i in 0..dst_frames {
+        let pos = (i as f64 * src_rate as f64) / SAMPLE_RATE as f64;
+        let idx = (pos as usize).min(stereo.len() - 2);
+        let frac = (pos - idx as f64) as f32;
+        let (l0, r0) = stereo[idx];
+        let (l1, r1) = stereo[idx + 1];
+        resampled.push((l0 + (l1 - l0) * frac, r0 + (r1 - r0) * frac));
+    }
+    resampled
+}
+
+/// Six independently mixable 48 kHz ambient channels (real CC0/PD loops + optional gamma/tick).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmbientChannel {
     Campfire = 0,
@@ -103,7 +158,7 @@ impl Default for SynthShared {
     fn default() -> Self {
         Self {
             channel_levels: std::array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits())),
-            volume_bits: AtomicU32::new(0.55_f32.to_bits()),
+            volume_bits: AtomicU32::new(DEFAULT_VOLUME.to_bits()),
             muted: AtomicBool::new(false),
             tick_trigger: AtomicU32::new(0),
             scope_samples: std::array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits())),
@@ -253,66 +308,28 @@ impl PinkFilter {
     }
 }
 
-/// Warm speech-masking Brownian noise filter with 380 Hz low-pass & DC block.
-#[derive(Default)]
-struct BrownFilter {
-    integrator: f32,
-    lp: f32,
-    prev_in: f32,
-    dc_out: f32,
-}
-
-impl BrownFilter {
-    fn process(&mut self, white: f32) -> f32 {
-        self.integrator = (self.integrator + white * 0.025).clamp(-1.0, 1.0);
-        self.integrator *= 0.998;
-        let alpha = 0.0485;
-        self.lp += (self.integrator - self.lp) * alpha;
-        let dc = self.lp - self.prev_in + 0.997 * self.dc_out;
-        self.prev_in = self.lp;
-        self.dc_out = dc;
-        (dc * 2.2).clamp(-1.0, 1.0)
-    }
-}
-
-/// Real-time stereo multi-layer procedural ambient + mechanical escapement mixer.
+/// Real-time stereo multi-layer ambient mixer (real CC0/PD loops + optional gamma/tick).
 pub struct ProceduralAmbientSource {
     shared: Arc<SynthShared>,
     rng: XorShift64,
-    pink_rain_l: PinkFilter,
-    pink_rain_r: PinkFilter,
-    pink_fire_l: PinkFilter,
-    pink_fire_r: PinkFilter,
-    pink_purr: PinkFilter,
     pink_gamma_l: PinkFilter,
     pink_gamma_r: PinkFilter,
-    brown_deep_l: BrownFilter,
-    brown_deep_r: BrownFilter,
-    brown_fire_l: BrownFilter,
-    brown_fire_r: BrownFilter,
+    campfire_buf: Vec<(f32, f32)>,
+    rain_buf: Vec<(f32, f32)>,
+    cat_purr_buf: Vec<(f32, f32)>,
+    ambient_deep_buf: Vec<(f32, f32)>,
+    campfire_pos: usize,
+    rain_pos: usize,
+    cat_purr_pos: usize,
+    ambient_deep_pos: usize,
     sample_idx: u64,
     emit_right: bool,
     pending_right: f32,
     master_gain: f32,
     channel_gains: [f32; CHANNEL_COUNT],
-    drop_env: f32,
-    drop_phase: f32,
-    drop_freq: f32,
-    drop_pan: f32,
-    crackle_env: f32,
-    crackle_phase: f32,
-    crackle_freq: f32,
-    crackle_pan: f32,
-    hearth_lp_l: f32,
-    hearth_lp_r: f32,
-    purr_phase: f32,
-    purr_breath_phase: f32,
-    purr_lp: f32,
     phase_l_200: f32,
     phase_r_240: f32,
     phase_sub_100: f32,
-    fire_breath_phase: f32,
-    rain_breath_phase: f32,
     last_tick_seen: u32,
     tick_age: Option<usize>,
     tick_parity: bool,
@@ -325,40 +342,24 @@ impl ProceduralAmbientSource {
         Self {
             shared,
             rng: XorShift64::new(0x517cc1b7_27220a95),
-            pink_rain_l: PinkFilter::default(),
-            pink_rain_r: PinkFilter::default(),
-            pink_fire_l: PinkFilter::default(),
-            pink_fire_r: PinkFilter::default(),
-            pink_purr: PinkFilter::default(),
             pink_gamma_l: PinkFilter::default(),
             pink_gamma_r: PinkFilter::default(),
-            brown_deep_l: BrownFilter::default(),
-            brown_deep_r: BrownFilter::default(),
-            brown_fire_l: BrownFilter::default(),
-            brown_fire_r: BrownFilter::default(),
+            campfire_buf: decode_ogg_stereo_48k(CAMPFIRE_OGG),
+            rain_buf: decode_ogg_stereo_48k(RAIN_OGG),
+            cat_purr_buf: decode_ogg_stereo_48k(CAT_PURR_OGG),
+            ambient_deep_buf: decode_ogg_stereo_48k(AMBIENT_DEEP_OGG),
+            campfire_pos: 0,
+            rain_pos: 0,
+            cat_purr_pos: 0,
+            ambient_deep_pos: 0,
             sample_idx: 0,
             emit_right: false,
             pending_right: 0.0,
             master_gain: 0.0,
             channel_gains: [0.0; CHANNEL_COUNT],
-            drop_env: 0.0,
-            drop_phase: 0.0,
-            drop_freq: 1100.0,
-            drop_pan: 0.5,
-            crackle_env: 0.0,
-            crackle_phase: 0.0,
-            crackle_freq: 2200.0,
-            crackle_pan: 0.5,
-            hearth_lp_l: 0.0,
-            hearth_lp_r: 0.0,
-            purr_phase: 0.0,
-            purr_breath_phase: 0.0,
-            purr_lp: 0.0,
             phase_l_200: 0.0,
             phase_r_240: 0.0,
             phase_sub_100: 0.0,
-            fire_breath_phase: 0.0,
-            rain_breath_phase: 0.0,
             last_tick_seen,
             tick_age: None,
             tick_parity: false,
@@ -371,13 +372,13 @@ impl ProceduralAmbientSource {
         let target_master = if self.shared.is_muted() {
             0.0
         } else {
-            self.shared.volume()
+            perceptual_gain(self.shared.volume())
         };
-        self.master_gain += (target_master - self.master_gain) * 0.0008;
+        self.master_gain += (target_master - self.master_gain) * 0.0012;
 
         for (i, ch) in AmbientChannel::ALL.into_iter().enumerate() {
             let target = self.shared.channel_level(ch);
-            self.channel_gains[i] += (target - self.channel_gains[i]) * 0.0008;
+            self.channel_gains[i] += (target - self.channel_gains[i]) * 0.0012;
         }
 
         let tick_now = self.shared.tick_trigger.load(Ordering::Relaxed);
@@ -392,25 +393,29 @@ impl ProceduralAmbientSource {
         let mut sum_l = 0.0_f32;
         let mut sum_r = 0.0_f32;
 
-        if self.channel_gains[0] > 0.0005 {
-            let (l, r) = self.gen_campfire();
-            sum_l += l * self.channel_gains[0];
-            sum_r += r * self.channel_gains[0];
+        if self.channel_gains[0] > 0.0005 && !self.campfire_buf.is_empty() {
+            let (l, r) = self.campfire_buf[self.campfire_pos];
+            self.campfire_pos = (self.campfire_pos + 1) % self.campfire_buf.len();
+            sum_l += l * self.channel_gains[0] * 1.45;
+            sum_r += r * self.channel_gains[0] * 1.45;
         }
-        if self.channel_gains[1] > 0.0005 {
-            let (l, r) = self.gen_pink_rain();
-            sum_l += l * self.channel_gains[1];
-            sum_r += r * self.channel_gains[1];
+        if self.channel_gains[1] > 0.0005 && !self.rain_buf.is_empty() {
+            let (l, r) = self.rain_buf[self.rain_pos];
+            self.rain_pos = (self.rain_pos + 1) % self.rain_buf.len();
+            sum_l += l * self.channel_gains[1] * 1.45;
+            sum_r += r * self.channel_gains[1] * 1.45;
         }
-        if self.channel_gains[2] > 0.0005 {
-            let (l, r) = self.gen_cat_purr();
-            sum_l += l * self.channel_gains[2];
-            sum_r += r * self.channel_gains[2];
+        if self.channel_gains[2] > 0.0005 && !self.cat_purr_buf.is_empty() {
+            let (l, r) = self.cat_purr_buf[self.cat_purr_pos];
+            self.cat_purr_pos = (self.cat_purr_pos + 1) % self.cat_purr_buf.len();
+            sum_l += l * self.channel_gains[2] * 1.85;
+            sum_r += r * self.channel_gains[2] * 1.85;
         }
-        if self.channel_gains[3] > 0.0005 {
-            let (l, r) = self.gen_brown_deep();
-            sum_l += l * self.channel_gains[3];
-            sum_r += r * self.channel_gains[3];
+        if self.channel_gains[3] > 0.0005 && !self.ambient_deep_buf.is_empty() {
+            let (l, r) = self.ambient_deep_buf[self.ambient_deep_pos];
+            self.ambient_deep_pos = (self.ambient_deep_pos + 1) % self.ambient_deep_buf.len();
+            sum_l += l * self.channel_gains[3] * 1.45;
+            sum_r += r * self.channel_gains[3] * 1.45;
         }
         if self.channel_gains[4] > 0.0005 {
             let (l, r) = self.gen_gamma_binaural();
@@ -430,104 +435,12 @@ impl ProceduralAmbientSource {
         self.scope_decim += 1;
         if self.scope_decim >= SCOPE_DECIMATE {
             self.scope_decim = 0;
-            self.shared.push_scope((left + right) * 0.5);
+            self.shared
+                .push_scope(((left + right) * 0.5 * 2.4).clamp(-1.0, 1.0));
         }
 
         self.sample_idx = self.sample_idx.wrapping_add(1);
         (left, right)
-    }
-
-    fn gen_campfire(&mut self) -> (f32, f32) {
-        self.fire_breath_phase = (self.fire_breath_phase + 0.22 / SAMPLE_RATE as f32) % 1.0;
-        let swell = 0.72 + 0.28 * (self.fire_breath_phase * TAU).sin();
-        let wl = self.rng.next_bipolar();
-        let wr = self.rng.next_bipolar();
-        self.hearth_lp_l += (self.brown_fire_l.process(wl) - self.hearth_lp_l) * 0.022;
-        self.hearth_lp_r += (self.brown_fire_r.process(wr) - self.hearth_lp_r) * 0.022;
-
-        let hiss_l = self.pink_fire_l.process(self.rng.next_bipolar()) * 0.14;
-        let hiss_r = self.pink_fire_r.process(self.rng.next_bipolar()) * 0.14;
-
-        let mut l = self.hearth_lp_l * 0.85 * swell + hiss_l;
-        let mut r = self.hearth_lp_r * 0.85 * swell + hiss_r;
-
-        if self.crackle_env < 0.002 && self.rng.next_unit() < 0.00055 {
-            self.crackle_env = 0.28 + self.rng.next_unit() * 0.34;
-            self.crackle_freq = 1600.0 + self.rng.next_unit() * 2200.0;
-            self.crackle_pan = 0.15 + self.rng.next_unit() * 0.70;
-            self.crackle_phase = 0.0;
-        }
-        if self.crackle_env > 0.001 {
-            self.crackle_phase += self.crackle_freq / SAMPLE_RATE as f32;
-            let burst = ((self.crackle_phase * TAU).sin() * 0.6
-                + self.rng.next_bipolar() * 0.4)
-                * self.crackle_env;
-            l += burst * (1.0 - self.crackle_pan);
-            r += burst * self.crackle_pan;
-            self.crackle_env *= 0.986;
-        }
-
-        (l.clamp(-0.95, 0.95), r.clamp(-0.95, 0.95))
-    }
-
-    fn gen_pink_rain(&mut self) -> (f32, f32) {
-        let wl = self.rng.next_bipolar();
-        let wr = self.rng.next_bipolar();
-        let mut l = self.pink_rain_l.process(wl) * 0.62;
-        let mut r = self.pink_rain_r.process(wr) * 0.62;
-
-        self.rain_breath_phase = (self.rain_breath_phase + 0.07 / SAMPLE_RATE as f32) % 1.0;
-        let swell = 0.85 + 0.15 * (self.rain_breath_phase * TAU).sin();
-        l *= swell;
-        r *= 0.85 + 0.15 * ((self.rain_breath_phase + 0.25) * TAU).sin();
-
-        if self.drop_env < 0.001 && self.rng.next_unit() < 0.00018 {
-            self.drop_env = 0.14 + self.rng.next_unit() * 0.10;
-            self.drop_freq = 820.0 + self.rng.next_unit() * 580.0;
-            self.drop_pan = 0.2 + self.rng.next_unit() * 0.6;
-            self.drop_phase = 0.0;
-        }
-        if self.drop_env > 0.0005 {
-            self.drop_phase += self.drop_freq / SAMPLE_RATE as f32;
-            let drop = (self.drop_phase * TAU).sin() * self.drop_env;
-            l += drop * (1.0 - self.drop_pan);
-            r += drop * self.drop_pan;
-            self.drop_env *= 0.9968;
-        }
-
-        (l, r)
-    }
-
-    /// Cozy 26 Hz rhythmic sleeping-cat purr with inhale/exhale breathing modulation.
-    fn gen_cat_purr(&mut self) -> (f32, f32) {
-        self.purr_breath_phase = (self.purr_breath_phase + 0.28 / SAMPLE_RATE as f32) % 1.0;
-        let breath_wave = (self.purr_breath_phase * TAU).sin();
-        // Smooth asymmetric inhale/exhale envelope (warmer/fuller on inhale, softer on exhale)
-        let breath_env = 0.26 + 0.74 * ((breath_wave * 0.5 + 0.5).powf(1.35));
-        let freq = 25.5 + 1.8 * (breath_wave * 0.5 + 0.5);
-        self.purr_phase = (self.purr_phase + freq / SAMPLE_RATE as f32) % 1.0;
-
-        let p = self.purr_phase * TAU;
-        // Soft fundamental + warm 2nd & 3rd harmonics create the gentle throat rumble
-        let harmonic = p.sin() * 0.55 + (p * 2.0).sin() * 0.28 + (p * 3.0).sin() * 0.14;
-        // Slight soft rattling texture gated by the 26 Hz purr phase
-        let rattle_gate = (p.sin() * 0.5 + 0.5).powi(2);
-        let breath_air = self.pink_purr.process(self.rng.next_bipolar()) * 0.42 * rattle_gate;
-        let raw = (harmonic * 0.44 + breath_air) * breath_env;
-        // Low-pass filter (~240 Hz) keeps the purr soft, warm, and non-fatiguing
-        self.purr_lp += (raw - self.purr_lp) * 0.032;
-
-        let l = self.purr_lp * 0.96 + breath_air * 0.04;
-        let r = self.purr_lp * 0.90 + breath_air * 0.07;
-        (l.clamp(-0.9, 0.9), r.clamp(-0.9, 0.9))
-    }
-
-    fn gen_brown_deep(&mut self) -> (f32, f32) {
-        let wl = self.rng.next_bipolar();
-        let wr = self.rng.next_bipolar();
-        let l = self.brown_deep_l.process(wl) * 0.70;
-        let r = self.brown_deep_r.process(wr) * 0.70;
-        (l * 0.85 + r * 0.15, r * 0.85 + l * 0.15)
     }
 
     fn gen_gamma_binaural(&mut self) -> (f32, f32) {
@@ -688,7 +601,19 @@ pub fn synth_lap_split(volume: f32) -> Vec<f32> {
     out
 }
 
-/// Synthesizes a 2.2s bronze singing-bowl transition chime.
+/// Loads the real CC0 bell recording scaled to the requested gain.
+pub fn load_bell_chime(gain: f32) -> Vec<f32> {
+    let frames = decode_ogg_stereo_48k(BELL_OGG);
+    let mut out = Vec::with_capacity(frames.len() * 2);
+    for (l, r) in frames {
+        out.push((l * gain).clamp(-0.9, 0.9));
+        out.push((r * gain).clamp(-0.9, 0.9));
+    }
+    out
+}
+
+/// Synthesizes a 2.2s bronze singing-bowl transition chime (kept as fallback test helper).
+#[cfg(test)]
 pub fn synth_singing_bowl_chime(volume: f32) -> Vec<f32> {
     let frames = (SAMPLE_RATE as f32 * 2.2) as usize;
     let mut out = Vec::with_capacity(frames * 2);
@@ -953,32 +878,36 @@ impl AudioEngine {
         }
     }
 
+    fn fx_gain(&self, floor: f32) -> f32 {
+        (perceptual_gain(self.volume().max(floor)) * 1.4).clamp(0.04, 0.85)
+    }
+
     pub fn play_pusher_click(&self) {
-        self.play_oneshot(synth_pusher_click(self.volume().max(0.22)));
+        self.play_oneshot(synth_pusher_click(self.fx_gain(0.28)));
     }
 
     pub fn play_lap_split(&self) {
-        self.play_oneshot(synth_lap_split(self.volume().max(0.22)));
+        self.play_oneshot(synth_lap_split(self.fx_gain(0.28)));
     }
 
     pub fn play_singing_bowl_chime(&self) {
-        self.play_oneshot(synth_singing_bowl_chime(self.volume().max(0.32)));
+        self.play_oneshot(load_bell_chime(self.fx_gain(0.35)));
     }
 
     pub fn play_deep_flow_chord(&self) {
-        self.play_oneshot(synth_deep_flow_chord(self.volume().max(0.32)));
+        self.play_oneshot(synth_deep_flow_chord(self.fx_gain(0.32)));
     }
 
     pub fn play_task_complete(&self) {
-        self.play_oneshot(synth_task_complete(self.volume().max(0.28)));
+        self.play_oneshot(synth_task_complete(self.fx_gain(0.30)));
     }
 
     pub fn play_cat_purr_chirp(&self) {
-        self.play_oneshot(synth_cat_purr_chirp(self.volume().max(0.30)));
+        self.play_oneshot(synth_cat_purr_chirp(self.fx_gain(0.32)));
     }
 
     pub fn play_fire_stoke(&self) {
-        self.play_oneshot(synth_fire_stoke(self.volume().max(0.28)));
+        self.play_oneshot(synth_fire_stoke(self.fx_gain(0.30)));
     }
 }
 
@@ -1023,7 +952,7 @@ mod tests {
                 assert!((-1.0..=1.0).contains(&l) && (-1.0..=1.0).contains(&r));
                 max_abs = max_abs.max(l.abs()).max(r.abs());
             }
-            assert!(max_abs > 0.008, "{ch:?} produced silence");
+            assert!(max_abs > 0.002, "{ch:?} produced silence");
         }
 
         // Simultaneous 6-channel mix at max level must remain bounded & soft-limited
@@ -1038,6 +967,32 @@ mod tests {
         let scope = shared.snapshot_scope();
         assert!(scope.iter().all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
         assert!(scope.iter().any(|s| s.abs() > 0.001));
+    }
+
+    #[test]
+    fn embedded_cc0_audio_decodes_and_perceptual_curve_is_monotonic() {
+        for (name, bytes) in [
+            ("campfire", CAMPFIRE_OGG),
+            ("rain", RAIN_OGG),
+            ("cat_purr", CAT_PURR_OGG),
+            ("ambient_deep", AMBIENT_DEEP_OGG),
+            ("bell", BELL_OGG),
+        ] {
+            let frames = decode_ogg_stereo_48k(bytes);
+            assert!(frames.len() > 10_000, "{name} decoded too short");
+            assert!(
+                frames.iter().all(|(l, r)| l.is_finite() && r.is_finite()),
+                "{name} has non-finite samples"
+            );
+        }
+
+        assert_eq!(perceptual_gain(0.0), 0.0);
+        let g25 = perceptual_gain(0.25);
+        let g50 = perceptual_gain(0.50);
+        let g100 = perceptual_gain(1.0);
+        assert!(g25 > 0.0 && g25 < g50 && g50 < g100);
+        assert!(g50 > 0.05 && g50 < 0.14, "mid slider gain unexpected: {g50}");
+        assert_clean_stereo(&load_bell_chime(0.6));
     }
 
     #[test]
