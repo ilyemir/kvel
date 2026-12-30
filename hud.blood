@@ -23,11 +23,31 @@ pub struct HitBox {
     pub label: str
 }
 
+pub struct PillRect {
+    pub x: i64
+    pub y: i64
+    pub w: i64
+    pub h: i64
+}
+
+pub fn hud_pill_rect(dock_t: f64, show_chrome: f64) -> PillRect {
+    let dt = clamp_f64(dock_t, 0.0, 1.0)
+    let slim = dt * (1.0 - clamp_f64(show_chrome, 0.0, 1.0))
+    let w_open = 212.0 - 14.0 * dt
+    let h_open = 84.0 - 8.0 * dt
+    let y_open = 138.0 + 136.0 * dt
+    let pw = (w_open + (164.0 - w_open) * slim).to_i64()
+    let ph = (h_open + (44.0 - h_open) * slim).to_i64()
+    let py = (y_open + (308.0 - y_open) * slim).to_i64()
+    let px = (SCENE_W.to_i64() - pw) / 2
+    PillRect { x: px, y: py, w: pw, h: ph }
+}
+
 fn inside(box_item: HitBox, mx: i64, my: i64) -> bool {
     mx >= box_item.x && mx < box_item.x + box_item.w && my >= box_item.y && my < box_item.y + box_item.h
 }
 
-pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: bool) -> Vec<HitBox> {
+pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: bool, dock_t: f64, show_chrome: f64) -> Vec<HitBox> {
     let boxes = Vec.with_capacity<HitBox>(16)
 
     // Floating top-left frosted strip: clean text-only world names with accent underlines
@@ -77,9 +97,10 @@ pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: b
     } else {
         mode_label(timer.mode)
     }
+    let pr = hud_pill_rect(dock_t, show_chrome)
     let mbw = text_width(mode_lbl, 1) + 12
     let mbx = (SCENE_W.to_i64() - mbw) / 2
-    boxes.push(HitBox { x: mbx, y: 274, w: mbw, h: 11, action: ACT_MODE, label: mode_lbl })
+    boxes.push(HitBox { x: mbx, y: pr.y + 5, w: mbw, h: 11, action: ACT_MODE, label: mode_lbl })
 
     // Bottom minimalist text-only controls inside frosted pill: START/PAUSE   BREAK   DONE
     let play_lbl = if timer.running {
@@ -95,15 +116,16 @@ pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: b
     let w_fin = text_width(fin_lbl, 1) + 12
     let total_w = w_play + 10 + w_brk + 10 + w_fin
     let bx = (SCENE_W.to_i64() - total_w) / 2
+    let btn_y = pr.y + pr.h - 19
 
-    boxes.push(HitBox { x: bx, y: 329, w: w_play, h: 14, action: ACT_START, label: play_lbl })
-    boxes.push(HitBox { x: bx + w_play + 10, y: 329, w: w_brk, h: 14, action: ACT_BREAK, label: brk_lbl })
-    boxes.push(HitBox { x: bx + w_play + 10 + w_brk + 10, y: 329, w: w_fin, h: 14, action: ACT_DONE, label: fin_lbl })
+    boxes.push(HitBox { x: bx, y: btn_y, w: w_play, h: 14, action: ACT_START, label: play_lbl })
+    boxes.push(HitBox { x: bx + w_play + 10, y: btn_y, w: w_brk, h: 14, action: ACT_BREAK, label: brk_lbl })
+    boxes.push(HitBox { x: bx + w_play + 10 + w_brk + 10, y: btn_y, w: w_fin, h: 14, action: ACT_DONE, label: fin_lbl })
     boxes
 }
 
-pub fn hit_test_hud(mx: i64, my: i64, timer: TimerState, volume_pct: u64, muted: bool, is_tr: bool) -> u64 {
-    let boxes = build_hud_boxes(timer, volume_pct, muted, is_tr)
+pub fn hit_test_hud(mx: i64, my: i64, timer: TimerState, volume_pct: u64, muted: bool, is_tr: bool, dock_t: f64, show_chrome: f64) -> u64 {
+    let boxes = build_hud_boxes(timer, volume_pct, muted, is_tr, dock_t, show_chrome)
     for i in 0..boxes.len() {
         if inside(boxes[i], mx, my) {
             return boxes[i].action
@@ -120,6 +142,7 @@ pub fn draw_hud(
     muted: bool,
     is_tr: bool,
     show_chrome: f64,
+    dock_t: f64,
     journal_open: bool,
     toast_alpha: f64,
     hover_x: i64,
@@ -133,7 +156,7 @@ pub fn draw_hud(
     let glass_tint: u32 = 0x0A0C12
     let glass_a = if w.light_sky { 0.56 } else { 0.36 }
     let rim_a = if w.light_sky { 0.24 } else { 0.16 }
-    let boxes = build_hud_boxes(timer, volume_pct, muted, is_tr)
+    let boxes = build_hud_boxes(timer, volume_pct, muted, is_tr, dock_t, show_chrome)
 
     // 1. Floating frosted top-left world strip + top-right utility strip (no boxy toolbar!)
     if show_chrome > 0.05 {
@@ -199,24 +222,28 @@ pub fn draw_hud(
         draw_text(mut buf, tx, 39, cap, 1, fg, 0.92 * toast_alpha, false)
     }
 
-    // 3. Minimalist floating frosted chronometer pill (compact, airy, zero heavy nested boxes)
-    let pill_w: i64 = 198
-    let pill_h: i64 = if show_chrome > 0.05 { 78 } else { 54 }
-    let pill_x = (SCENE_W.to_i64() - pill_w) / 2
-    let pill_y: i64 = if show_chrome > 0.05 { 269 } else { 293 }
-    frosted_panel(mut buf, pill_x, pill_y, pill_w, pill_h, glass_tint, if w.light_sky { 0.54 } else { 0.38 }, 5, rim_a + 0.05)
+    // 3. Minimalist floating frosted chronometer pill (glides from center hero down to bottom dock)
+    let dt = clamp_f64(dock_t, 0.0, 1.0)
+    let slim = dt * (1.0 - clamp_f64(show_chrome, 0.0, 1.0))
+    let pr = hud_pill_rect(dt, show_chrome)
+    frosted_panel(mut buf, pr.x, pr.y, pr.w, pr.h, glass_tint, if w.light_sky { 0.54 } else { 0.38 }, 5, rim_a + 0.05)
 
     // Large crisp 5x7 chronometer
     let clock = timer_display_text(timer)
-    let cw = text_width(clock, 4)
+    let clock_scale: i64 = if slim > 0.5 { 3 } else { 4 }
+    let cw = text_width(clock, clock_scale)
     let cx = (SCENE_W.to_i64() - cw) / 2
-    let clock_y: i64 = if show_chrome > 0.05 { 290 } else { 306 }
-    draw_text(mut buf, cx, clock_y, clock, 4, fg, 0.98, true)
+    let clock_y: i64 = if slim > 0.5 {
+        pr.y + 16
+    } else {
+        pr.y + (22.0 - 3.0 * dt).to_i64()
+    }
+    draw_text(mut buf, cx, clock_y, clock, clock_scale, fg, 0.98, true)
 
     // Hairline 1px progress track spanning inside the frosted pill
-    let bar_w: i64 = pill_w - 28
-    let bar_x = pill_x + 14
-    let bar_y: i64 = if show_chrome > 0.05 { 323 } else { 340 }
+    let bar_w: i64 = pr.w - 28
+    let bar_x = pr.x + 14
+    let bar_y: i64 = if slim > 0.5 { pr.y + 39 } else { pr.y + pr.h - 24 }
     fill_rect(mut buf, bar_x, bar_y, bar_w, 1, 0xFFFFFF, 0.16)
     let filled = (bar_w.to_f64() * timer_progress(timer)).to_i64()
     if filled > 0 {
@@ -228,14 +255,14 @@ pub fn draw_hud(
         let b = boxes[i]
         if b.action == ACT_MODE {
             let is_hover = inside(b, hover_x, hover_y)
-            let by = if show_chrome > 0.05 { b.y + 2 } else { 297 }
+            let by = pr.y + 5
             let lw = text_width(b.label, 1)
             let tx = (SCENE_W.to_i64() - lw) / 2
             if timer.running {
                 fill_rect(mut buf, tx - 7, by + 2, 3, 3, accent, 0.98)
             }
             draw_text(mut buf, tx, by, b.label, 1, if is_hover { fg } else { accent }, 0.95, false)
-        } else if b.y >= 300 && show_chrome > 0.05 {
+        } else if (b.action == ACT_START || b.action == ACT_BREAK || b.action == ACT_DONE) && show_chrome > 0.05 {
             let is_hover = inside(b, hover_x, hover_y)
             let is_primary = b.action == ACT_START
             let tw = text_width(b.label, 1)

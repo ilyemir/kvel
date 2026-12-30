@@ -33,7 +33,7 @@ VIGIL was rewritten from scratch in **[Blood](https://github.com/anomalyco/blood
 
 - **Study modes:** `FLOW` (Flowmodoro with 1:5 earned break and Deep Flow state after 25 min), `25/5` Pomodoro, `50/10` Pomodoro, and `STOP` stopwatch.
 - **Frosted-glass minimalist UI (`v1.1`):** Real 2-pass separable software box blur + translucent glass pills, built-in crisp `5x7` bitmap pixel font, text-only navigation with accent underlines, world-switch caption toast, hover borders, single-source-of-truth click hitboxes, and auto-hiding chrome during focus.
-- **Cinematic focus mode (`v1.1`):** The world rests quietly dimmed with a soft vignette before you begin, blooms bright and vivid smoothly over `650ms` when you start the timer, and enters fullscreen automatically (`DONE` exits fullscreen).
+- **Wallpaper focus glide (`v1.1`):** The world rests quietly dimmed with the timer centered before you begin. When you start, the scene blooms bright and the chronometer glides smoothly down to a slim bottom frosted dock so the wallpaper stays wide open — without hijacking OS fullscreen (`F` / `F11` toggles fullscreen manually if you want it). The app also opens dynamically at ~75% of screen width centered in 16:9.
 - **44.1 kHz ambient mixer (muted by default):** Seamless crossfaded CC0 stems (`campfire`, `rain`, `wind`), warm low-pass **brown noise** for deep study, completion bell chime, and soft wooden UI clicks on a lock-free PulseAudio thread.
 - **Local study log:** Press `J` to view today's focus minutes, completed sessions, and distractions. Preferences persist cleanly to `~/.config/vigil_blood.ini` (always launching muted).
 - **Bilingual interface:** Instant `EN` / `TR` toggle.

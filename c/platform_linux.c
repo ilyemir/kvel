@@ -272,12 +272,27 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
         return 0;
     }
     int screen = DefaultScreen(g_dpy);
-    g_win_w = w;
-    g_win_h = h;
+    int scr_w = DisplayWidth(g_dpy, screen);
+    int scr_h = DisplayHeight(g_dpy, screen);
+    int target_w = (scr_w * 75) / 100;
+    int target_h = (target_w * 9) / 16;
+    if (target_h > (scr_h * 75) / 100) {
+        target_h = (scr_h * 75) / 100;
+        target_w = (target_h * 16) / 9;
+    }
+    if (target_w < w) target_w = w;
+    if (target_h < h) target_h = h;
+    if (target_w < SCENE_W) target_w = SCENE_W;
+    if (target_h < SCENE_H) target_h = SCENE_H;
+    int pos_x = scr_w > target_w ? (scr_w - target_w) / 2 : 0;
+    int pos_y = scr_h > target_h ? (scr_h - target_h) / 2 : 0;
+
+    g_win_w = target_w;
+    g_win_h = target_h;
     g_win = XCreateSimpleWindow(
         g_dpy,
         RootWindow(g_dpy, screen),
-        100, 100, (unsigned)w, (unsigned)h, 0,
+        pos_x, pos_y, (unsigned)target_w, (unsigned)target_h, 0,
         BlackPixel(g_dpy, screen),
         BlackPixel(g_dpy, screen)
     );
@@ -291,7 +306,11 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
     }
     XSizeHints *hints = XAllocSizeHints();
     if (hints) {
-        hints->flags = PMinSize;
+        hints->flags = PMinSize | PPosition | PSize;
+        hints->x = pos_x;
+        hints->y = pos_y;
+        hints->width = target_w;
+        hints->height = target_h;
         hints->min_width = SCENE_W;
         hints->min_height = SCENE_H;
         XSetWMNormalHints(g_dpy, g_win, hints);
@@ -441,8 +460,8 @@ void vigil_win_present(const uint32_t *pixels, size_t count) {
     float ox = ((float)ww - (float)SCENE_W * scale) * 0.5f;
     float oy = ((float)wh - (float)SCENE_H * scale) * 0.5f;
 
-    int x_lut[4096];
-    int lim_w = ww < 4096 ? ww : 4096;
+    int x_lut[8192];
+    int lim_w = ww < 8192 ? ww : 8192;
     for (int x = 0; x < lim_w; x++) {
         int sx = (int)(((float)x - ox) / scale);
         if (sx < 0) sx = 0;
@@ -450,12 +469,18 @@ void vigil_win_present(const uint32_t *pixels, size_t count) {
         x_lut[x] = sx;
     }
 
+    int prev_sy = -1;
     for (int y = 0; y < wh; y++) {
         int sy = (int)(((float)y - oy) / scale);
         if (sy < 0) sy = 0;
         if (sy >= SCENE_H) sy = SCENE_H - 1;
-        const uint32_t *src_row = pixels + sy * SCENE_W;
         uint32_t *dst_row = g_scaled + (size_t)y * (size_t)ww;
+        if (sy == prev_sy && y > 0) {
+            memcpy(dst_row, dst_row - ww, (size_t)lim_w * sizeof(uint32_t));
+            continue;
+        }
+        prev_sy = sy;
+        const uint32_t *src_row = pixels + sy * SCENE_W;
         for (int x = 0; x < lim_w; x++) {
             dst_row[x] = src_row[x_lut[x]];
         }

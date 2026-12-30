@@ -64,29 +64,29 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
 
-    // 1. Idle dimmed Campfire state (before starting)
+    // 1. Idle dimmed Campfire state (centered hero timer before starting)
     let t_idle = new_timer()
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 0.0, false)
-    draw_hud(mut dst, 0, t_idle, 55, true, false, 1.0, false, 0.0, -1, -1)
+    draw_hud(mut dst, 0, t_idle, 55, true, false, 1.0, 0.0, false, 0.0, -1, -1)
     write_rgb_file("/tmp/vigil_v11_idle_campfire.rgb", dst)?
 
-    // 2. Active lit Campfire state (bright focus reveal)
+    // 2. Active lit Campfire state (unobstructed wallpaper + slim bottom clock dock)
     let t_run = new_timer()
     t_run.phase = 1
     t_run.running = true
     t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 1.0, false)
-    draw_hud(mut dst, 0, t_run, 55, true, false, 1.0, false, 0.0, 22, 14)
+    draw_hud(mut dst, 0, t_run, 55, true, false, 0.0, 1.0, false, 0.0, -1, -1)
     write_rgb_file("/tmp/vigil_v11_active_campfire.rgb", dst)?
 
-    // 3. Active lit Sakura state (frosted glass contrast check on bright morning bay)
+    // 3. Active lit Sakura state (bottom docked timer with controls on bright morning bay)
     let b1 = load_scene_rgb(world_scene_path(1))
     render_world_frame(1, b1, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 1.0, true)
-    draw_hud(mut dst, 1, t_run, 55, false, false, 1.0, false, 0.0, 320, 336)
+    draw_hud(mut dst, 1, t_run, 55, false, false, 1.0, 1.0, false, 0.0, 320, 336)
     write_rgb_file("/tmp/vigil_v11_active_sakura.rgb", dst)?
     std.sys.Stdio.write_out("exported v1.1 HUD previews\n")?
 }
@@ -143,7 +143,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let _ = Platform.vigil_audio_init()
     push_world_audio(world_idx, vol_pct, muted)
 
-    if Platform.vigil_win_open(960, 540) == 0 {
+    if Platform.vigil_win_open(1280, 720) == 0 {
         Platform.vigil_audio_shutdown()
         std.sys.Stdio.eprintln("vigil: could not open X11 display\n")
         return 1
@@ -158,6 +158,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let mouse_x: i64 = -1
     let mouse_y: i64 = -1
     let focus_lit: f64 = 0.0
+    let cur_dock_t: f64 = 0.0
+    let cur_chrome: f64 = 1.0
     let toast_secs: f64 = 1.6
     let running = true
 
@@ -178,9 +180,6 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     if journal_open { journal_open = false } else { running = false }
                 } else if arg == 32 {
                     timer_toggle(mut timer)
-                    if timer.running {
-                        Platform.vigil_win_set_fullscreen(1)
-                    }
                     Platform.vigil_audio_click()
                 } else if arg == 9 {
                     timer_cycle_mode(mut timer)
@@ -228,7 +227,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 last_input_ms = now_ms
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
-                let act = hit_test_hud(mouse_x, mouse_y, timer, vol_pct, muted, is_tr)
+                let act = hit_test_hud(mouse_x, mouse_y, timer, vol_pct, muted, is_tr, cur_dock_t, cur_chrome)
                 if act >= 1 && act <= WORLD_COUNT {
                     let next_w = act - 1
                     if next_w != world_idx {
@@ -241,9 +240,6 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     Platform.vigil_audio_click()
                 } else if act == ACT_START {
                     timer_toggle(mut timer)
-                    if timer.running {
-                        Platform.vigil_win_set_fullscreen(1)
-                    }
                     Platform.vigil_audio_click()
                 } else if act == ACT_BREAK {
                     let _ = timer_start_break(mut timer)
@@ -251,7 +247,6 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     Platform.vigil_audio_click()
                 } else if act == ACT_DONE {
                     let _ = timer_finish(mut timer)
-                    Platform.vigil_win_set_fullscreen(0)
                     Platform.vigil_audio_bell()
                     Platform.vigil_audio_click()
                 } else if act == ACT_MODE {
@@ -323,6 +318,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             clamp_f64(focus_lit - lit_step, target_lit, 1.0)
         }
         let eased_lit = focus_lit * focus_lit * (3.0 - 2.0 * focus_lit)
+        cur_dock_t = eased_lit
         let cur_info = world_info(world_idx)
         apply_focus_atmosphere(mut buf_cur, eased_lit, cur_info.light_sky)
 
@@ -332,15 +328,16 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         let toast_alpha = if toast_secs > 0.45 { 1.0 } else { toast_secs / 0.45 }
 
         let idle_ms = if now_ms > last_input_ms { now_ms - last_input_ms } else { 0 }
-        let show_chrome = if !timer.running || journal_open || idle_ms < 3600 {
+        let show_chrome = if !timer.running || journal_open || idle_ms < 2200 {
             1.0
-        } else if idle_ms < 4200 {
-            1.0 - (idle_ms - 3600).to_f64() / 600.0
+        } else if idle_ms < 2700 {
+            1.0 - (idle_ms - 2200).to_f64() / 500.0
         } else {
             0.0
         }
+        cur_chrome = show_chrome
 
-        draw_hud(mut buf_cur, world_idx, timer, vol_pct, muted, is_tr, show_chrome, journal_open, toast_alpha, mouse_x, mouse_y)
+        draw_hud(mut buf_cur, world_idx, timer, vol_pct, muted, is_tr, show_chrome, eased_lit, journal_open, toast_alpha, mouse_x, mouse_y)
         Platform.vigil_win_present(buf_cur.view_of(), total_px)
         Platform.vigil_sleep_ms(33)
     }
@@ -400,13 +397,21 @@ test "prefs roundtrip in MemFs and muted default" {
 
 test "hud hitboxes match every world and control button" {
     let t = new_timer()
-    let boxes = build_hud_boxes(t, 55, true, false)
-    assert boxes.len() == 15
-    for i in 0..boxes.len() {
-        let b = boxes[i]
+    let boxes_idle = build_hud_boxes(t, 55, true, false, 0.0, 1.0)
+    assert boxes_idle.len() == 15
+    for i in 0..boxes_idle.len() {
+        let b = boxes_idle[i]
         let cx = b.x + b.w / 2
         let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, 55, true, false) == b.action
+        assert hit_test_hud(cx, cy, t, 55, true, false, 0.0, 1.0) == b.action
+    }
+    let boxes_dock = build_hud_boxes(t, 55, true, false, 1.0, 1.0)
+    assert boxes_dock.len() == 15
+    for i in 0..boxes_dock.len() {
+        let b = boxes_dock[i]
+        let cx = b.x + b.w / 2
+        let cy = b.y + b.h / 2
+        assert hit_test_hud(cx, cy, t, 55, true, false, 1.0, 1.0) == b.action
     }
 }
 
