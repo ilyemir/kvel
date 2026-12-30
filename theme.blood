@@ -127,7 +127,13 @@ pub fn world_label(idx: u64, is_tr: bool) -> str {
     if is_tr { w.name_tr } else { w.name_en }
 }
 
-pub fn world_scene_path(idx: u64) -> str {
+pub fn world_scene_path(idx: u64) -> str needs { std.sys.Env, std.sys.Fs } {
     let w = world_info(idx)
-    "assets/scenes/${w.slug}.rgb"
+    let rel = "assets/scenes/${w.slug}.rgb"
+    let rel_ok = std.sys.Fs.exists(rel) catch { _ => false }
+    if rel_ok {
+        return rel
+    }
+    let home = std.sys.Env.var("HOME") ?? "."
+    "$home/.local/share/vigil/assets/scenes/${w.slug}.rgb"
 }

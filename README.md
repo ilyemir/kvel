@@ -47,8 +47,10 @@ Download `vigil-v1.1.0-linux-x86_64.tar.gz` from the [Releases](https://github.c
 ```bash
 tar -xzf vigil-v1.1.0-linux-x86_64.tar.gz
 cd vigil-v1.1.0-linux-x86_64
-./vigil
+./install.sh
 ```
+
+The installer puts the binary in `~/.local/bin/vigil`, assets in `~/.local/share/vigil/assets`, the pixel-art icon in `~/.local/share/icons/hicolor`, creates the application menu entry, and asks interactively whether to add a Desktop shortcut (`./install.sh --desktop`, `--no-desktop`, and `--uninstall` are also supported). To run without installing, just execute `./vigil`.
 
 ### Option 2: Build from Source with Blood
 

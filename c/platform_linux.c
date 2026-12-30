@@ -45,8 +45,18 @@ static PcmStem g_wind = {0};
 static PcmStem g_brown = {0};
 static PcmStem g_bell = {0};
 
-static void load_pcm(PcmStem *stem, const char *path) {
-    FILE *f = fopen(path, "rb");
+static void load_pcm(PcmStem *stem, const char *rel_path) {
+    FILE *f = fopen(rel_path, "rb");
+    if (!f) {
+        const char *home = getenv("HOME");
+        if (home && home[0] != '\0') {
+            char alt[1024];
+            int n = snprintf(alt, sizeof(alt), "%s/.local/share/vigil/%s", home, rel_path);
+            if (n > 0 && (size_t)n < sizeof(alt)) {
+                f = fopen(alt, "rb");
+            }
+        }
+    }
     if (!f) {
         return;
     }
@@ -272,6 +282,13 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
         BlackPixel(g_dpy, screen)
     );
     XStoreName(g_dpy, g_win, "VIGIL");
+    XClassHint *class_hint = XAllocClassHint();
+    if (class_hint) {
+        class_hint->res_name = (char *)"vigil";
+        class_hint->res_class = (char *)"VIGIL";
+        XSetClassHint(g_dpy, g_win, class_hint);
+        XFree(class_hint);
+    }
     XSizeHints *hints = XAllocSizeHints();
     if (hints) {
         hints->flags = PMinSize;
