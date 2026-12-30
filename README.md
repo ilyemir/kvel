@@ -1,5 +1,7 @@
 # VIGIL
 
+[![BloodPkg](https://bloodpkg.org/badge/ilyemir/vigil.svg)](https://bloodpkg.org/pkg/ilyemir/vigil/)
+
 A minimalist pixel-art study timer and ambient focus desktop app written in [Blood](https://github.com/anomalyco/blood). Six seamless looping pixel-art worlds, frosted-glass controls that stay out of your way, and a built-in study journal in a ~400 KB native Linux binary.
 
 <p align="center">
