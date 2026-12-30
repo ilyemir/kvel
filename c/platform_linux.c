@@ -233,9 +233,10 @@ static void push_ev(uint32_t ev) {
     }
 }
 
-static void toggle_fullscreen_x11(void) {
-    if (!g_dpy || !g_win) return;
-    g_fullscreen = !g_fullscreen;
+static void set_fullscreen_x11(int enable) {
+    int want = enable ? 1 : 0;
+    if (!g_dpy || !g_win || g_fullscreen == want) return;
+    g_fullscreen = want;
     Atom wm_state = XInternAtom(g_dpy, "_NET_WM_STATE", False);
     Atom wm_fs = XInternAtom(g_dpy, "_NET_WM_STATE_FULLSCREEN", False);
     XEvent xev;
@@ -249,6 +250,10 @@ static void toggle_fullscreen_x11(void) {
     xev.xclient.data.l[2] = 0;
     XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False, SubstructureNotifyMask | SubstructureRedirectMask, &xev);
     XFlush(g_dpy);
+}
+
+static void toggle_fullscreen_x11(void) {
+    set_fullscreen_x11(!g_fullscreen);
 }
 
 int32_t vigil_win_open(int32_t w, int32_t h) {
@@ -299,6 +304,10 @@ void vigil_win_close(void) {
         XCloseDisplay(g_dpy);
         g_dpy = NULL;
     }
+}
+
+void vigil_win_set_fullscreen(int32_t enable) {
+    set_fullscreen_x11(enable);
 }
 
 void vigil_win_toggle_fullscreen(void) {

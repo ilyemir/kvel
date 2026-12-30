@@ -184,6 +184,120 @@ pub fn draw_border(mut buf: Vec<u32>, x: i64, y: i64, w: i64, h: i64, col: u32, 
     }
 }
 
+// Fast 2-pass separable box blur over a rectangular region for true frosted-glass HUD panels.
+pub fn blur_rect(mut buf: Vec<u32>, x: i64, y: i64, w: i64, h: i64, radius: i64) {
+    if radius <= 0 || w <= 0 || h <= 0 {
+        return
+    }
+    let sw = SCENE_W.to_i64()
+    let sh = SCENE_H.to_i64()
+    let x0 = clamp_i64(x, 0, sw - 1)
+    let y0 = clamp_i64(y, 0, sh - 1)
+    let x1 = clamp_i64(x + w, x0 + 1, sw)
+    let y1 = clamp_i64(y + h, y0 + 1, sh)
+    let rw = (x1 - x0).to_u64()
+    let rh = (y1 - y0).to_u64()
+    let tmp = Vec.filled<u32>(rw * rh, 0)
+
+    // Horizontal pass
+    for row in 0..rh {
+        let sy = y0 + row.to_i64()
+        let row_off = row * rw
+        for col in 0..rw {
+            let sx = x0 + col.to_i64()
+            let sr: u32 = 0
+            let sg: u32 = 0
+            let sb: u32 = 0
+            let cnt: u32 = 0
+            for d in -radius..=radius {
+                let px = clamp_i64(sx + d, 0, sw - 1)
+                let c = buf[sy.to_u64() * SCENE_W + px.to_u64()]
+                sr += ch_r(c)
+                sg += ch_g(c)
+                sb += ch_b(c)
+                cnt += 1
+            }
+            tmp[row_off + col] = rgb(sr / cnt, sg / cnt, sb / cnt)
+        }
+    }
+
+    // Vertical pass back into buf
+    for col in 0..rw {
+        let sx = x0 + col.to_i64()
+        for row in 0..rh {
+            let sy = y0 + row.to_i64()
+            let sr: u32 = 0
+            let sg: u32 = 0
+            let sb: u32 = 0
+            let cnt: u32 = 0
+            for d in -radius..=radius {
+                let ty = clamp_i64(row.to_i64() + d, 0, rh.to_i64() - 1).to_u64()
+                let c = tmp[ty * rw + col]
+                sr += ch_r(c)
+                sg += ch_g(c)
+                sb += ch_b(c)
+                cnt += 1
+            }
+            buf[sy.to_u64() * SCENE_W + sx.to_u64()] = rgb(sr / cnt, sg / cnt, sb / cnt)
+        }
+    }
+}
+
+// Translucent frosted-glass panel with subtle 1px top specular highlight and hairline rim.
+pub fn frosted_panel(
+    mut buf: Vec<u32>,
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+    tint: u32,
+    tint_alpha: f64,
+    radius: i64,
+    rim_alpha: f64,
+) {
+    if w <= 2 || h <= 2 {
+        return
+    }
+    blur_rect(mut buf, x, y, w, h, radius)
+    fill_rect(mut buf, x, y, w, h, tint, tint_alpha)
+    // Soft translucent glass rim + brighter top edge highlight
+    draw_border(mut buf, x, y, w, h, 0xFFFFFF, rim_alpha * 0.42)
+    fill_rect(mut buf, x + 1, y, w - 2, 1, 0xFFFFFF, rim_alpha * 0.85)
+}
+
+// Cinematic idle dimming + gentle vignette that blooms bright as `focus_lit` rises from 0.0 -> 1.0.
+pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool) {
+    let k = clamp_f64(focus_lit, 0.0, 1.0)
+    let inv = 1.0 - k
+    let base_dim = (if light_sky { 0.28 } else { 0.36 }) * inv
+    let vig_strength = (if light_sky { 0.18 } else { 0.28 }) * (0.20 + 0.80 * inv)
+    if base_dim < 0.004 && vig_strength < 0.004 {
+        return
+    }
+    let veil: u32 = if light_sky { 0x0E131B } else { 0x050609 }
+    let hw = SCENE_W.to_f64() * 0.5
+    let hh = SCENE_H.to_f64() * 0.5
+    for y in 0..SCENE_H.to_i64() {
+        let ny = (y.to_f64() - hh) / hh
+        let ny2 = ny * ny
+        let row = y.to_u64() * SCENE_W
+        for x in 0..SCENE_W.to_i64() {
+            let nx = (x.to_f64() - hw) / hw
+            let r2 = clamp_f64((nx * nx + ny2) * 0.55, 0.0, 1.0)
+            let a = clamp_f64(base_dim + r2 * r2 * vig_strength, 0.0, 0.62)
+            if a > 0.005 {
+                let i = row + x.to_u64()
+                let o = buf[i]
+                let oi = 1.0 - a
+                let r = (ch_r(o).to_f64() * oi + ch_r(veil).to_f64() * a).to_u32()
+                let g = (ch_g(o).to_f64() * oi + ch_g(veil).to_f64() * a).to_u32()
+                let b = (ch_b(o).to_f64() * oi + ch_b(veil).to_f64() * a).to_u32()
+                buf[i] = rgb(r, g, b)
+            }
+        }
+    }
+}
+
 pub fn draw_dithered_glow(mut buf: Vec<u32>, cx: i64, cy: i64, radius: i64, y_squash: f64, col: u32, strength: f64) {
     if strength <= 0.002 {
         return

@@ -8,6 +8,7 @@ extern service Platform {
     fn vigil_audio_click() = "vigil_audio_click"
     fn vigil_win_open(w: i32, h: i32) -> i32 = "vigil_win_open"
     fn vigil_win_close() = "vigil_win_close"
+    fn vigil_win_set_fullscreen(enable: i32) = "vigil_win_set_fullscreen"
     fn vigil_win_toggle_fullscreen() = "vigil_win_toggle_fullscreen"
     fn vigil_win_poll_event() -> u32 = "vigil_win_poll_event"
     fn vigil_win_present(pixels: [u32], count: u64) = "vigil_win_present"
@@ -62,21 +63,32 @@ fn export_gif_raw_frames() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.I
 fn export_hud_previews() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
-    let t = new_timer()
-    t.phase = 1
-    t.running = true
-    t.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
 
+    // 1. Idle dimmed Campfire state (before starting)
+    let t_idle = new_timer()
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
-    draw_hud(mut dst, 0, t, 55, true, false, 1.0, false, 20, 12)
-    write_rgb_file("/tmp/vigil_hud_campfire.rgb", dst)?
+    apply_focus_atmosphere(mut dst, 0.0, false)
+    draw_hud(mut dst, 0, t_idle, 55, true, false, 1.0, false, 0.0, -1, -1)
+    write_rgb_file("/tmp/vigil_v11_idle_campfire.rgb", dst)?
 
+    // 2. Active lit Campfire state (bright focus reveal)
+    let t_run = new_timer()
+    t_run.phase = 1
+    t_run.running = true
+    t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
+    render_world_frame(0, b0, mut dst, 2.0, false)
+    apply_focus_atmosphere(mut dst, 1.0, false)
+    draw_hud(mut dst, 0, t_run, 55, true, false, 1.0, false, 0.0, 22, 14)
+    write_rgb_file("/tmp/vigil_v11_active_campfire.rgb", dst)?
+
+    // 3. Active lit Sakura state (frosted glass contrast check on bright morning bay)
     let b1 = load_scene_rgb(world_scene_path(1))
     render_world_frame(1, b1, mut dst, 2.0, false)
-    draw_hud(mut dst, 1, t, 55, false, false, 1.0, false, 320, 340)
-    write_rgb_file("/tmp/vigil_hud_sakura.rgb", dst)?
-    std.sys.Stdio.write_out("exported HUD previews\n")?
+    apply_focus_atmosphere(mut dst, 1.0, true)
+    draw_hud(mut dst, 1, t_run, 55, false, false, 1.0, false, 0.0, 320, 336)
+    write_rgb_file("/tmp/vigil_v11_active_sakura.rgb", dst)?
+    std.sys.Stdio.write_out("exported v1.1 HUD previews\n")?
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -143,6 +155,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let last_input_ms = start_ms
     let mouse_x: i64 = -1
     let mouse_y: i64 = -1
+    let focus_lit: f64 = 0.0
+    let toast_secs: f64 = 1.6
     let running = true
 
     while running {
@@ -162,6 +176,9 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     if journal_open { journal_open = false } else { running = false }
                 } else if arg == 32 {
                     timer_toggle(mut timer)
+                    if timer.running {
+                        Platform.vigil_win_set_fullscreen(1)
+                    }
                     Platform.vigil_audio_click()
                 } else if arg == 9 {
                     timer_cycle_mode(mut timer)
@@ -172,6 +189,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         prev_world = world_idx
                         world_idx = next_w
                         dissolve_t = 0.0
+                        toast_secs = 1.8
                         push_world_audio(world_idx, vol_pct, muted)
                         Platform.vigil_audio_click()
                     }
@@ -215,11 +233,15 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         prev_world = world_idx
                         world_idx = next_w
                         dissolve_t = 0.0
+                        toast_secs = 1.8
                         push_world_audio(world_idx, vol_pct, muted)
                     }
                     Platform.vigil_audio_click()
                 } else if act == ACT_START {
                     timer_toggle(mut timer)
+                    if timer.running {
+                        Platform.vigil_win_set_fullscreen(1)
+                    }
                     Platform.vigil_audio_click()
                 } else if act == ACT_BREAK {
                     let _ = timer_start_break(mut timer)
@@ -227,6 +249,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     Platform.vigil_audio_click()
                 } else if act == ACT_DONE {
                     let _ = timer_finish(mut timer)
+                    Platform.vigil_win_set_fullscreen(0)
                     Platform.vigil_audio_bell()
                     Platform.vigil_audio_click()
                 } else if act == ACT_MODE {
@@ -290,6 +313,22 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             dissolve_t = clamp_f64(dissolve_t + dt_ms.to_f64() / 360.0, 0.0, 1.0)
         }
 
+        let target_lit = if timer.running { 1.0 } else { 0.0 }
+        let lit_step = dt_ms.to_f64() / 650.0
+        focus_lit = if focus_lit < target_lit {
+            clamp_f64(focus_lit + lit_step, 0.0, target_lit)
+        } else {
+            clamp_f64(focus_lit - lit_step, target_lit, 1.0)
+        }
+        let eased_lit = focus_lit * focus_lit * (3.0 - 2.0 * focus_lit)
+        let cur_info = world_info(world_idx)
+        apply_focus_atmosphere(mut buf_cur, eased_lit, cur_info.light_sky)
+
+        if toast_secs > 0.0 {
+            toast_secs = clamp_f64(toast_secs - dt_ms.to_f64() / 1000.0, 0.0, 2.0)
+        }
+        let toast_alpha = if toast_secs > 0.45 { 1.0 } else { toast_secs / 0.45 }
+
         let idle_ms = if now_ms > last_input_ms { now_ms - last_input_ms } else { 0 }
         let show_chrome = if !timer.running || journal_open || idle_ms < 3600 {
             1.0
@@ -299,7 +338,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             0.0
         }
 
-        draw_hud(mut buf_cur, world_idx, timer, vol_pct, muted, is_tr, show_chrome, journal_open, mouse_x, mouse_y)
+        draw_hud(mut buf_cur, world_idx, timer, vol_pct, muted, is_tr, show_chrome, journal_open, toast_alpha, mouse_x, mouse_y)
         Platform.vigil_win_present(buf_cur.view_of(), total_px)
         Platform.vigil_sleep_ms(33)
     }

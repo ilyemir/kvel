@@ -32,7 +32,8 @@ VIGIL was rewritten from scratch in **[Blood](https://github.com/anomalyco/blood
 ## Features
 
 - **Study modes:** `FLOW` (Flowmodoro with 1:5 earned break and Deep Flow state after 25 min), `25/5` Pomodoro, `50/10` Pomodoro, and `STOP` stopwatch.
-- **Zero-bloat pixel UI:** Built-in crisp `5x7` bitmap pixel font, dark obsidian dock with high contrast over both night and bright scenes, hover borders, single-source-of-truth click hitboxes, and auto-hiding chrome during focus.
+- **Frosted-glass minimalist UI (`v1.1`):** Real 2-pass separable software box blur + translucent glass pills, built-in crisp `5x7` bitmap pixel font, text-only navigation with accent underlines, world-switch caption toast, hover borders, single-source-of-truth click hitboxes, and auto-hiding chrome during focus.
+- **Cinematic focus mode (`v1.1`):** The world rests quietly dimmed with a soft vignette before you begin, blooms bright and vivid smoothly over `650ms` when you start the timer, and enters fullscreen automatically (`DONE` exits fullscreen).
 - **44.1 kHz ambient mixer (muted by default):** Seamless crossfaded CC0 stems (`campfire`, `rain`, `wind`), warm low-pass **brown noise** for deep study, completion bell chime, and soft wooden UI clicks on a lock-free PulseAudio thread.
 - **Local study log:** Press `J` to view today's focus minutes, completed sessions, and distractions. Preferences persist cleanly to `~/.config/vigil_blood.ini` (always launching muted).
 - **Bilingual interface:** Instant `EN` / `TR` toggle.
@@ -41,11 +42,11 @@ VIGIL was rewritten from scratch in **[Blood](https://github.com/anomalyco/blood
 
 ### Option 1: Download Prebuilt Binary (Linux x86-64)
 
-Download `vigil-v1.0.0-linux-x86_64.tar.gz` from the [Releases](https://github.com/ilyemir/vigil/releases) page:
+Download `vigil-v1.1.0-linux-x86_64.tar.gz` from the [Releases](https://github.com/ilyemir/vigil/releases) page:
 
 ```bash
-tar -xzf vigil-v1.0.0-linux-x86_64.tar.gz
-cd vigil-v1.0.0-linux-x86_64
+tar -xzf vigil-v1.1.0-linux-x86_64.tar.gz
+cd vigil-v1.1.0-linux-x86_64
 ./vigil
 ```
 
@@ -115,7 +116,7 @@ vigil/
 Yes. All application logic, pixel rendering, bitmap typography, hit-testing, timer state, animation loops, and tests are written in Blood (`v0.0.28`), with a small C11 shim (`c/platform_linux.c`) for X11 display output and PulseAudio playback.
 
 **How lightweight is it?**
-The compiled native binary is roughly `383 KB`, loads pre-decoded raw RGB scenes in under a millisecond, paces frames at ~30 FPS, and requires zero Electron, Chromium, or GPU frameworks.
+The compiled native binary is roughly `391 KB`, loads pre-decoded raw RGB scenes in under a millisecond, paces frames at ~30 FPS, and requires zero Electron, Chromium, or GPU frameworks.
 
 ## Credits & License
 

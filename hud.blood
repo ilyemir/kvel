@@ -1,6 +1,6 @@
 namespace vigil
 
-// Action IDs shared identically between rendering and hit-testing.
+// Single-source-of-truth action IDs shared between rendering and hit-testing.
 // 1..=6 -> select world (action - 1)
 // 10 -> Start/Pause, 11 -> Break, 12 -> Done, 13 -> Cycle Mode
 // 14 -> Toggle Mute, 15 -> Vol -, 16 -> Vol +, 17 -> Toggle Log, 18 -> Toggle EN/TR
@@ -30,44 +30,44 @@ fn inside(box_item: HitBox, mx: i64, my: i64) -> bool {
 pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: bool) -> Vec<HitBox> {
     let boxes = Vec.with_capacity<HitBox>(16)
 
-    // Left top world tabs (1..6)
-    let x: i64 = 10
+    // Floating top-left frosted strip: clean text-only world names with accent underlines
+    let x: i64 = 16
     for i in 0..WORLD_COUNT {
         let lbl = world_label(i, is_tr)
-        let bw = text_width(lbl, 1) + 12
-        boxes.push(HitBox { x: x, y: 5, w: bw, h: 15, action: i + 1, label: lbl })
+        let bw = text_width(lbl, 1) + 10
+        boxes.push(HitBox { x: x, y: 8, w: bw, h: 17, action: i + 1, label: lbl })
         x += bw + 4
     }
 
-    // Right top utility controls: [-] [OFF/55%] [+] [LOG] [EN/TR]
-    let rx: i64 = SCENE_W.to_i64() - 10
+    // Floating top-right frosted strip: -  OFF/55%  +   LOG   EN
+    let rx: i64 = SCENE_W.to_i64() - 16
     let lang_lbl = if is_tr { "TR" } else { "EN" }
-    let lw = text_width(lang_lbl, 1) + 10
+    let lw = text_width(lang_lbl, 1) + 8
     rx -= lw
-    boxes.push(HitBox { x: rx, y: 5, w: lw, h: 15, action: ACT_LANG, label: lang_lbl })
+    boxes.push(HitBox { x: rx, y: 8, w: lw, h: 17, action: ACT_LANG, label: lang_lbl })
 
-    rx -= 4
-    let jw = text_width("LOG", 1) + 10
+    rx -= 6
+    let jw = text_width("LOG", 1) + 8
     rx -= jw
-    boxes.push(HitBox { x: rx, y: 5, w: jw, h: 15, action: ACT_LOG, label: "LOG" })
+    boxes.push(HitBox { x: rx, y: 8, w: jw, h: 17, action: ACT_LOG, label: "LOG" })
 
-    rx -= 4
-    let pw: i64 = 13
+    rx -= 10
+    let pw: i64 = 11
     rx -= pw
-    boxes.push(HitBox { x: rx, y: 5, w: pw, h: 15, action: ACT_VOL_UP, label: "+" })
+    boxes.push(HitBox { x: rx, y: 8, w: pw, h: 17, action: ACT_VOL_UP, label: "+" })
 
     rx -= 2
     let vol_lbl = if muted { "OFF" } else { "$volume_pct%" }
-    let vw = text_width(vol_lbl, 1) + 10
+    let vw = text_width(vol_lbl, 1) + 8
     rx -= vw
-    boxes.push(HitBox { x: rx, y: 5, w: vw, h: 15, action: ACT_MUTE, label: vol_lbl })
+    boxes.push(HitBox { x: rx, y: 8, w: vw, h: 17, action: ACT_MUTE, label: vol_lbl })
 
     rx -= 2
-    let mw: i64 = 13
+    let mw: i64 = 11
     rx -= mw
-    boxes.push(HitBox { x: rx, y: 5, w: mw, h: 15, action: ACT_VOL_DOWN, label: "-" })
+    boxes.push(HitBox { x: rx, y: 8, w: mw, h: 17, action: ACT_VOL_DOWN, label: "-" })
 
-    // Mode badge directly above the clock (clickable to cycle FLOW / 25/5 / 50/10 / STOP)
+    // Mode label directly above the clock inside the floating frosted pill
     let mode_lbl = if timer.phase == 2 {
         if is_tr { "MOLA" } else { "BREAK" }
     } else if timer_is_deep_flow(timer) {
@@ -77,11 +77,11 @@ pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: b
     } else {
         mode_label(timer.mode)
     }
-    let mbw = text_width(mode_lbl, 1) + 14
+    let mbw = text_width(mode_lbl, 1) + 12
     let mbx = (SCENE_W.to_i64() - mbw) / 2
-    boxes.push(HitBox { x: mbx, y: 266, w: mbw, h: 13, action: ACT_MODE, label: mode_lbl })
+    boxes.push(HitBox { x: mbx, y: 274, w: mbw, h: 11, action: ACT_MODE, label: mode_lbl })
 
-    // Bottom action row: [START/PAUSE] [BREAK] [DONE]
+    // Bottom minimalist text-only controls inside frosted pill: START/PAUSE   BREAK   DONE
     let play_lbl = if timer.running {
         if is_tr { "DURDUR" } else { "PAUSE" }
     } else {
@@ -90,15 +90,15 @@ pub fn build_hud_boxes(timer: TimerState, volume_pct: u64, muted: bool, is_tr: b
     let brk_lbl = if is_tr { "MOLA" } else { "BREAK" }
     let fin_lbl = if is_tr { "BITIR" } else { "DONE" }
 
-    let w_play = text_width(play_lbl, 1) + 16
-    let w_brk = text_width(brk_lbl, 1) + 16
-    let w_fin = text_width(fin_lbl, 1) + 16
-    let total_w = w_play + 6 + w_brk + 6 + w_fin
+    let w_play = text_width(play_lbl, 1) + 12
+    let w_brk = text_width(brk_lbl, 1) + 12
+    let w_fin = text_width(fin_lbl, 1) + 12
+    let total_w = w_play + 10 + w_brk + 10 + w_fin
     let bx = (SCENE_W.to_i64() - total_w) / 2
 
-    boxes.push(HitBox { x: bx, y: 332, w: w_play, h: 16, action: ACT_START, label: play_lbl })
-    boxes.push(HitBox { x: bx + w_play + 6, y: 332, w: w_brk, h: 16, action: ACT_BREAK, label: brk_lbl })
-    boxes.push(HitBox { x: bx + w_play + 6 + w_brk + 6, y: 332, w: w_fin, h: 16, action: ACT_DONE, label: fin_lbl })
+    boxes.push(HitBox { x: bx, y: 329, w: w_play, h: 14, action: ACT_START, label: play_lbl })
+    boxes.push(HitBox { x: bx + w_play + 10, y: 329, w: w_brk, h: 14, action: ACT_BREAK, label: brk_lbl })
+    boxes.push(HitBox { x: bx + w_play + 10 + w_brk + 10, y: 329, w: w_fin, h: 14, action: ACT_DONE, label: fin_lbl })
     boxes
 }
 
@@ -121,130 +121,152 @@ pub fn draw_hud(
     is_tr: bool,
     show_chrome: f64,
     journal_open: bool,
+    toast_alpha: f64,
     hover_x: i64,
     hover_y: i64,
 ) {
     let w = world_info(world_idx)
     let deep = timer_is_deep_flow(timer)
     let accent = if deep { w.accent_alt } else { w.accent }
-    let fg: u32 = 0xF4F2EE
-    let dim: u32 = 0x9BA3B0
-    let obsidian: u32 = 0x0A0B0F
-    let rule: u32 = 0x2A2F3A
+    let fg: u32 = 0xF7F5F0
+    let dim: u32 = 0xB8C0CC
+    let glass_tint: u32 = 0x0A0C12
+    let glass_a = if w.light_sky { 0.56 } else { 0.36 }
+    let rim_a = if w.light_sky { 0.24 } else { 0.16 }
     let boxes = build_hud_boxes(timer, volume_pct, muted, is_tr)
 
-    // Clean top obsidian bar (auto-hides smoothly in deep focus)
-    if show_chrome > 0.04 {
-        fill_rect(mut buf, 0, 0, SCENE_W.to_i64(), 25, obsidian, 0.80 * show_chrome)
-        fill_rect(mut buf, 0, 25, SCENE_W.to_i64(), 1, rule, 0.85 * show_chrome)
+    // 1. Floating frosted top-left world strip + top-right utility strip (no boxy toolbar!)
+    if show_chrome > 0.05 {
+        let min_lx: i64 = 640
+        let max_lx: i64 = 0
+        let min_rx: i64 = 640
+        let max_rx: i64 = 0
         for i in 0..boxes.len() {
             let b = boxes[i]
             if b.y < 30 {
+                if b.action >= 1 && b.action <= WORLD_COUNT {
+                    if b.x < min_lx { min_lx = b.x }
+                    if b.x + b.w > max_lx { max_lx = b.x + b.w }
+                } else {
+                    if b.x < min_rx { min_rx = b.x }
+                    if b.x + b.w > max_rx { max_rx = b.x + b.w }
+                }
+            }
+        }
+        if max_lx > min_lx {
+            frosted_panel(mut buf, min_lx - 4, 8, (max_lx - min_lx) + 8, 17, glass_tint, glass_a * show_chrome, 4, rim_a * show_chrome)
+        }
+        if max_rx > min_rx {
+            frosted_panel(mut buf, min_rx - 4, 8, (max_rx - min_rx) + 8, 17, glass_tint, glass_a * show_chrome, 4, rim_a * show_chrome)
+        }
+
+        // Subtle vertical divider between volume group and LOG/EN
+        for i in 0..boxes.len() {
+            let b = boxes[i]
+            if b.y < 30 {
+                if b.action == ACT_LOG {
+                    fill_rect(mut buf, b.x - 4, 12, 1, 9, 0xFFFFFF, 0.14 * show_chrome)
+                }
                 let is_world_active = b.action >= 1 && b.action <= WORLD_COUNT && (b.action - 1) == world_idx
                 let is_hover = inside(b, hover_x, hover_y)
                 let is_muted_btn = b.action == ACT_MUTE && muted
                 let is_log_btn = b.action == ACT_LOG && journal_open
 
-                let bg_col = if is_world_active || is_log_btn {
-                    0x171A21
-                } else if is_hover {
-                    0x1C2029
-                } else {
-                    0x0F1117
-                }
-                let border_col = if is_world_active || is_log_btn || is_hover {
-                    accent
-                } else if is_muted_btn {
-                    0xB84A4A
-                } else {
-                    rule
-                }
                 let txt_col = if is_world_active || is_hover || is_log_btn {
                     fg
                 } else if is_muted_btn {
-                    0xF09B9B
+                    0xF29999
                 } else {
                     dim
                 }
-                fill_rect(mut buf, b.x, b.y, b.w, b.h, bg_col, 0.90 * show_chrome)
-                draw_border(mut buf, b.x, b.y, b.w, b.h, border_col, 0.95 * show_chrome)
                 let tx = b.x + (b.w - text_width(b.label, 1)) / 2
-                draw_text(mut buf, tx, b.y + 4, b.label, 1, txt_col, 0.98 * show_chrome, false)
+                draw_text(mut buf, tx, b.y + 5, b.label, 1, txt_col, 0.96 * show_chrome, false)
+                if is_world_active || is_log_btn {
+                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, accent, 0.96 * show_chrome)
+                } else if is_hover {
+                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, fg, 0.55 * show_chrome)
+                }
             }
         }
     }
 
-    // Minimalist bottom obsidian dock for effortless readability on every dark or bright scene
-    let dock_w: i64 = 248
-    let dock_h: i64 = if show_chrome > 0.05 { 92 } else { 64 }
-    let dock_x = (SCENE_W.to_i64() - dock_w) / 2
-    let dock_y: i64 = if show_chrome > 0.05 { 260 } else { 276 }
-    fill_rect(mut buf, dock_x, dock_y, dock_w, dock_h, obsidian, if w.light_sky { 0.86 } else { 0.78 })
-    draw_border(mut buf, dock_x, dock_y, dock_w, dock_h, rule, 0.90)
+    // 2. Subtle centered world-switch caption toast
+    if toast_alpha > 0.04 {
+        let cap = "${world_label(world_idx, is_tr)} - ${w.subtitle}"
+        let tw = text_width(cap, 1)
+        let tx = (SCENE_W.to_i64() - tw) / 2
+        frosted_panel(mut buf, tx - 10, 34, tw + 20, 17, glass_tint, 0.36 * toast_alpha, 3, 0.14 * toast_alpha)
+        draw_text(mut buf, tx, 39, cap, 1, fg, 0.92 * toast_alpha, false)
+    }
 
-    // Mode badge + large crisp 5x7 chronometer (scale=4 -> 20x28 px per digit)
+    // 3. Minimalist floating frosted chronometer pill (compact, airy, zero heavy nested boxes)
+    let pill_w: i64 = 198
+    let pill_h: i64 = if show_chrome > 0.05 { 78 } else { 54 }
+    let pill_x = (SCENE_W.to_i64() - pill_w) / 2
+    let pill_y: i64 = if show_chrome > 0.05 { 269 } else { 293 }
+    frosted_panel(mut buf, pill_x, pill_y, pill_w, pill_h, glass_tint, if w.light_sky { 0.54 } else { 0.38 }, 5, rim_a + 0.05)
+
+    // Large crisp 5x7 chronometer
     let clock = timer_display_text(timer)
     let cw = text_width(clock, 4)
     let cx = (SCENE_W.to_i64() - cw) / 2
-    let clock_y: i64 = if show_chrome > 0.05 { 286 } else { 294 }
+    let clock_y: i64 = if show_chrome > 0.05 { 290 } else { 306 }
     draw_text(mut buf, cx, clock_y, clock, 4, fg, 0.98, true)
 
-    // Draw mode badge box + bottom action buttons from the exact same HitBox list
+    // Hairline 1px progress track spanning inside the frosted pill
+    let bar_w: i64 = pill_w - 28
+    let bar_x = pill_x + 14
+    let bar_y: i64 = if show_chrome > 0.05 { 323 } else { 340 }
+    fill_rect(mut buf, bar_x, bar_y, bar_w, 1, 0xFFFFFF, 0.16)
+    let filled = (bar_w.to_f64() * timer_progress(timer)).to_i64()
+    if filled > 0 {
+        fill_rect(mut buf, bar_x, bar_y, filled, 2, accent, 0.96)
+    }
+
+    // Mode label (with tiny live focus dot when running) + text-only bottom actions
     for i in 0..boxes.len() {
         let b = boxes[i]
         if b.action == ACT_MODE {
             let is_hover = inside(b, hover_x, hover_y)
-            let by = if show_chrome > 0.05 { b.y } else { 280 }
-            let border_c = if is_hover { fg } else { accent }
-            draw_border(mut buf, b.x, by, b.w, b.h, border_c, if show_chrome > 0.05 { 0.72 } else { 0.45 })
-            let tx = b.x + (b.w - text_width(b.label, 1)) / 2
-            draw_text(mut buf, tx, by + 3, b.label, 1, accent, 0.96, false)
+            let by = if show_chrome > 0.05 { b.y + 2 } else { 297 }
+            let lw = text_width(b.label, 1)
+            let tx = (SCENE_W.to_i64() - lw) / 2
+            if timer.running {
+                fill_rect(mut buf, tx - 7, by + 2, 3, 3, accent, 0.98)
+            }
+            draw_text(mut buf, tx, by, b.label, 1, if is_hover { fg } else { accent }, 0.95, false)
         } else if b.y >= 300 && show_chrome > 0.05 {
             let is_hover = inside(b, hover_x, hover_y)
             let is_primary = b.action == ACT_START
-            let bg_col = if is_hover {
-                0x222733
-            } else if is_primary {
-                0x191D26
-            } else {
-                0x12141B
+            let tw = text_width(b.label, 1)
+            let tx = b.x + (b.w - tw) / 2
+            let txt_col = if is_primary || is_hover { fg } else { dim }
+            draw_text(mut buf, tx, b.y + 3, b.label, 1, txt_col, 0.96 * show_chrome, false)
+            if is_primary {
+                fill_rect(mut buf, tx, b.y + 12, tw, 1, accent, 0.92 * show_chrome)
+            } else if is_hover {
+                fill_rect(mut buf, tx, b.y + 12, tw, 1, fg, 0.60 * show_chrome)
             }
-            let border_col = if is_primary || is_hover { accent } else { rule }
-            fill_rect(mut buf, b.x, b.y, b.w, b.h, bg_col, 0.94 * show_chrome)
-            draw_border(mut buf, b.x, b.y, b.w, b.h, border_col, 0.96 * show_chrome)
-            let tx = b.x + (b.w - text_width(b.label, 1)) / 2
-            draw_text(mut buf, tx, b.y + 5, b.label, 1, fg, 0.98 * show_chrome, false)
         }
     }
 
-    // Sleek 2px progress bar under clock
-    let bar_w: i64 = 180
-    let bar_x = (SCENE_W.to_i64() - bar_w) / 2
-    let bar_y: i64 = if show_chrome > 0.05 { 322 } else { 330 }
-    fill_rect(mut buf, bar_x, bar_y, bar_w, 2, 0x222630, 0.90)
-    let filled = (bar_w.to_f64() * timer_progress(timer)).to_i64()
-    if filled > 0 {
-        fill_rect(mut buf, bar_x, bar_y, filled, 2, accent, 0.98)
-    }
-
-    // Clean study journal overlay (J)
+    // 4. Frosted Study Journal Overlay (J)
     if journal_open {
-        let jw: i64 = 292
-        let jh: i64 = 124
+        let jw: i64 = 276
+        let jh: i64 = 120
         let jx = (SCENE_W.to_i64() - jw) / 2
-        let jy: i64 = 96
-        fill_rect(mut buf, jx, jy, jw, jh, obsidian, 0.94)
-        draw_border(mut buf, jx, jy, jw, jh, accent, 0.92)
-        draw_text(mut buf, jx + 14, jy + 12, if is_tr { "BUGUN" } else { "TODAY" }, 2, accent, 0.98, false)
+        let jy: i64 = 98
+        frosted_panel(mut buf, jx, jy, jw, jh, glass_tint, 0.62, 6, 0.24)
+        draw_text(mut buf, jx + 16, jy + 14, if is_tr { "BUGUN" } else { "TODAY" }, 2, accent, 0.98, false)
         let mins = timer.today_focus_secs / 60
         let s1 = if is_tr { "ODAK: $mins DK" } else { "FOCUS: $mins MIN" }
         let s2 = if is_tr { "OTURUM: ${timer.completed_sessions}" } else { "SESSIONS: ${timer.completed_sessions}" }
         let s3 = if is_tr { "DAGILMA: ${timer.distractions}" } else { "DISTRACTIONS: ${timer.distractions}" }
-        draw_text(mut buf, jx + 14, jy + 38, s1, 1, fg, 0.96, false)
-        draw_text(mut buf, jx + 14, jy + 54, s2, 1, fg, 0.96, false)
-        draw_text(mut buf, jx + 14, jy + 70, s3, 1, dim, 0.92, false)
-        fill_rect(mut buf, jx + 14, jy + 88, jw - 28, 1, rule, 0.85)
-        draw_text(mut buf, jx + 14, jy + 98, "SPACE: RUN  /  TAB: MODE  /  M: SOUND", 1, dim, 0.82, false)
-        draw_text(mut buf, jx + 14, jy + 110, "1-6: WORLD  /  J: LOG  /  F: FULL", 1, dim, 0.82, false)
+        draw_text(mut buf, jx + 16, jy + 40, s1, 1, fg, 0.96, false)
+        draw_text(mut buf, jx + 16, jy + 55, s2, 1, fg, 0.96, false)
+        draw_text(mut buf, jx + 16, jy + 70, s3, 1, dim, 0.92, false)
+        fill_rect(mut buf, jx + 16, jy + 86, jw - 32, 1, 0xFFFFFF, 0.14)
+        draw_text(mut buf, jx + 16, jy + 96, "SPACE: RUN  TAB: MODE  M: SOUND", 1, dim, 0.85, false)
+        draw_text(mut buf, jx + 16, jy + 107, "1-6: WORLD  J: LOG  F: FULL", 1, dim, 0.85, false)
     }
 }
