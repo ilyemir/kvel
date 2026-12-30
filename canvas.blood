@@ -265,12 +265,12 @@ pub fn frosted_panel(
     fill_rect(mut buf, x + 1, y, w - 2, 1, 0xFFFFFF, rim_alpha * 0.85)
 }
 
-// Cinematic idle dimming + gentle vignette that blooms bright as `focus_lit` rises from 0.0 -> 1.0.
+// Gentle idle dimming + subtle vignette so the wallpaper shines immediately while blooming bright on focus.
 pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool) {
     let k = clamp_f64(focus_lit, 0.0, 1.0)
     let inv = 1.0 - k
-    let base_dim = (if light_sky { 0.28 } else { 0.36 }) * inv
-    let vig_strength = (if light_sky { 0.18 } else { 0.28 }) * (0.20 + 0.80 * inv)
+    let base_dim = (if light_sky { 0.16 } else { 0.22 }) * inv
+    let vig_strength = (if light_sky { 0.12 } else { 0.20 }) * (0.20 + 0.80 * inv)
     if base_dim < 0.004 && vig_strength < 0.004 {
         return
     }
@@ -384,6 +384,12 @@ pub fn glyph_5x7_row(ch: u8, row: i64) -> u32 {
         88 | 120 => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001], // X
         89 | 121 => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100], // Y
         90 | 122 => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111], // Z
+        95 => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111], // _
+        124 => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100], // |
+        91 => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110], // [
+        93 => [0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110], // ]
+        40 => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010], // (
+        41 => [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000], // )
         _ => [0, 0, 0, 0, 0, 0, 0],
     }
     if row >= 0 && row < 7 {

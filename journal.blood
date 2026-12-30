@@ -1,72 +1,366 @@
 namespace vigil
 
-pub struct Prefs {
+pub const SUBJECT_COUNT: u64 = 5
+
+pub struct StudyTask {
+    pub title: str
+    pub done: bool
+}
+
+pub struct SessionEntry {
+    pub subj_idx: u64
+    pub mode: u64
+    pub duration_secs: u64
+    pub purity: u64
+}
+
+pub struct JournalData {
     pub world: u64
     pub mode: u64
     pub is_tr: bool
     pub volume_pct: u64
     pub muted: bool
-    pub focus_secs: u64
-    pub sessions: u64
+    pub daily_goal_mins: u64
+    pub subject_idx: u64
+    pub today_focus_secs: u64
+    pub total_focus_secs: u64
+    pub sessions_count: u64
     pub distractions: u64
+    pub streak_days: u64
+    pub last_day_ymd: u64
+    pub tasks: Vec<StudyTask>
+    pub history: Vec<SessionEntry>
 }
 
-pub fn default_prefs() -> Prefs {
-    Prefs {
+pub fn subject_name(idx: u64, is_tr: bool) -> str {
+    let i = idx % SUBJECT_COUNT
+    if i == 0 {
+        if is_tr { "MAT" } else { "MATH" }
+    } else if i == 1 {
+        "ALGO"
+    } else if i == 2 {
+        if is_tr { "FIZ" } else { "PHYS" }
+    } else if i == 3 {
+        if is_tr { "OKU" } else { "READ" }
+    } else {
+        if is_tr { "SORU" } else { "SETS" }
+    }
+}
+
+pub fn subject_color(idx: u64) -> u32 {
+    let i = idx % SUBJECT_COUNT
+    if i == 0 { 0xE08A3C }
+    else if i == 1 { 0x8EC07C }
+    else if i == 2 { 0x7DAEA3 }
+    else if i == 3 { 0xD3869B }
+    else { 0xE78A4E }
+}
+
+pub fn knight_level(total_secs: u64) -> u64 {
+    let hrs = total_secs / 3600
+    if hrs >= 120 { 6 }
+    else if hrs >= 70 { 5 }
+    else if hrs >= 35 { 4 }
+    else if hrs >= 15 { 3 }
+    else if hrs >= 5 { 2 }
+    else { 1 }
+}
+
+pub fn knight_title(level: u64, is_tr: bool) -> str {
+    if level == 1 {
+        if is_tr { "KOZ BEKCISI" } else { "EMBER KEEPER" }
+    } else if level == 2 {
+        if is_tr { "GECE GEZGINI" } else { "NIGHT WANDERER" }
+    } else if level == 3 {
+        if is_tr { "KAMP NOBETCISI" } else { "CAMP SENTINEL" }
+    } else if level == 4 {
+        if is_tr { "DEMIR IRADE" } else { "IRON WILL" }
+    } else if level == 5 {
+        if is_tr { "YILDIZ SOVALYESI" } else { "STAR KNIGHT" }
+    } else {
+        if is_tr { "BILGE" } else { "ARCANE SAGE" }
+    }
+}
+
+pub fn knight_prev_hours(level: u64) -> u64 {
+    if level <= 1 { 0 }
+    else if level == 2 { 5 }
+    else if level == 3 { 15 }
+    else if level == 4 { 35 }
+    else if level == 5 { 70 }
+    else { 120 }
+}
+
+pub fn knight_next_hours(level: u64) -> u64 {
+    if level <= 1 { 5 }
+    else if level == 2 { 15 }
+    else if level == 3 { 35 }
+    else if level == 4 { 70 }
+    else if level == 5 { 120 }
+    else { 200 }
+}
+
+pub fn knight_xp_progress(total_secs: u64) -> f64 {
+    let lv = knight_level(total_secs)
+    let lo = knight_prev_hours(lv) * 3600
+    let hi = knight_next_hours(lv) * 3600
+    if hi <= lo {
+        return 1.0
+    }
+    let num = if total_secs > lo { total_secs - lo } else { 0 }
+    clamp_f64(num.to_f64() / (hi - lo).to_f64(), 0.0, 1.0)
+}
+
+pub fn session_purity(duration_secs: u64, distractions: u64) -> u64 {
+    let _ = duration_secs
+    if distractions * 8 >= 60 { 40 } else { 100 - distractions * 8 }
+}
+
+pub fn avg_session_purity(j: JournalData) -> u64 {
+    if j.history.len() == 0 {
+        return session_purity(j.today_focus_secs, j.distractions)
+    }
+    let n = j.history.len()
+    let start: u64 = if n > 10 { n - 10 } else { 0 }
+    let sum: u64 = 0
+    let cnt: u64 = 0
+    for i in start..n {
+        sum += j.history[i].purity
+        cnt += 1
+    }
+    if cnt == 0 { 100 } else { sum / cnt }
+}
+
+pub fn default_journal() -> JournalData {
+    JournalData {
         world: 0,
         mode: 0,
         is_tr: false,
         volume_pct: 55,
         muted: true,
-        focus_secs: 0,
-        sessions: 0,
+        daily_goal_mins: 180,
+        subject_idx: 0,
+        today_focus_secs: 0,
+        total_focus_secs: 0,
+        sessions_count: 0,
         distractions: 0,
+        streak_days: 0,
+        last_day_ymd: 0,
+        tasks: Vec.with_capacity<StudyTask>(8),
+        history: Vec.with_capacity<SessionEntry>(16),
     }
 }
 
-pub fn serialize_prefs(p: Prefs) -> str {
-    let m: u64 = if p.muted { 1 } else { 0 }
-    let tr: u64 = if p.is_tr { 1 } else { 0 }
-    "world=${p.world}\nmode=${p.mode}\ntr=$tr\nvol=${p.volume_pct}\nmuted=$m\nfocus=${p.focus_secs}\nsessions=${p.sessions}\ndistractions=${p.distractions}\n"
+pub fn sanitize_title(raw: str) -> str {
+    let trimmed = raw.trim()
+    let out = std.bytes.Bytes.with_capacity(32)
+    let limit = if trimmed.len() > 24 { 24 } else { trimmed.len() }
+    for i in 0..limit {
+        let ch = trimmed.byte(i)
+        if ch >= 32 && ch < 127 && ch != 124 {
+            out.push_byte(ch)
+        }
+    }
+    out.to_str() catch { _ => "" }
 }
 
-pub fn parse_prefs(text: str) -> Prefs {
-    let p = default_prefs()
+pub fn journal_rollover_day(mut j: JournalData, today_ymd: u64) {
+    if today_ymd == 0 || j.last_day_ymd == today_ymd {
+        return
+    }
+    if j.last_day_ymd > 0 {
+        let gap = if today_ymd > j.last_day_ymd { today_ymd - j.last_day_ymd } else { 0 }
+        // Rough consecutive-day check (same month diff 1, or month boundary diff <= 70).
+        if gap > 70 {
+            j.streak_days = 0
+        }
+        j.today_focus_secs = 0
+    }
+    j.last_day_ymd = today_ymd
+}
+
+pub fn journal_record_session(mut j: JournalData, mode: u64, duration_secs: u64, session_distractions: u64, today_ymd: u64) {
+    if duration_secs == 0 {
+        return
+    }
+    let was_empty_today = j.today_focus_secs == 0
+    journal_rollover_day(mut j, today_ymd)
+    j.today_focus_secs += duration_secs
+    j.total_focus_secs += duration_secs
+    j.sessions_count += 1
+    if was_empty_today || j.streak_days == 0 {
+        j.streak_days += 1
+    }
+    let entry = SessionEntry {
+        subj_idx: j.subject_idx % SUBJECT_COUNT,
+        mode: mode % 4,
+        duration_secs: duration_secs,
+        purity: session_purity(duration_secs, session_distractions),
+    }
+    j.history.push(entry)
+    // Keep latest 30 entries.
+    if j.history.len() > 30 {
+        let kept = Vec.with_capacity<SessionEntry>(30)
+        let start = j.history.len() - 30
+        for i in start..j.history.len() {
+            let e = j.history[i]
+            kept.push(SessionEntry {
+                subj_idx: e.subj_idx,
+                mode: e.mode,
+                duration_secs: e.duration_secs,
+                purity: e.purity,
+            })
+        }
+        j.history = kept
+    }
+}
+
+pub fn journal_add_task(mut j: JournalData, raw_title: str) -> bool {
+    let clean = sanitize_title(raw_title)
+    if clean.len() == 0 {
+        return false
+    }
+    if j.tasks.len() >= 14 {
+        return false
+    }
+    j.tasks.push(StudyTask { title: clean, done: false })
+    true
+}
+
+pub fn journal_toggle_task(mut j: JournalData, idx: u64) -> bool {
+    if idx >= j.tasks.len() {
+        return false
+    }
+    let next_done = !j.tasks[idx].done
+    j.tasks[idx].done = next_done
+    next_done
+}
+
+pub fn journal_delete_task(mut j: JournalData, idx: u64) {
+    if idx >= j.tasks.len() {
+        return
+    }
+    let kept = Vec.with_capacity<StudyTask>(j.tasks.len())
+    for i in 0..j.tasks.len() {
+        if i != idx {
+            kept.push(StudyTask { title: j.tasks[i].title.clone(), done: j.tasks[i].done })
+        }
+    }
+    j.tasks = kept
+}
+
+pub fn journal_clear_done_tasks(mut j: JournalData) {
+    let kept = Vec.with_capacity<StudyTask>(j.tasks.len())
+    for i in 0..j.tasks.len() {
+        if !j.tasks[i].done {
+            kept.push(StudyTask { title: j.tasks[i].title.clone(), done: false })
+        }
+    }
+    j.tasks = kept
+}
+
+pub fn journal_has_done_tasks(j: JournalData) -> bool {
+    for i in 0..j.tasks.len() {
+        if j.tasks[i].done {
+            return true
+        }
+    }
+    false
+}
+
+pub fn serialize_journal(j: JournalData) -> str {
+    let m: u64 = if j.muted { 1 } else { 0 }
+    let tr: u64 = if j.is_tr { 1 } else { 0 }
+    let out = "world=${j.world}\nmode=${j.mode}\ntr=$tr\nvol=${j.volume_pct}\nmuted=$m\ngoal=${j.daily_goal_mins}\nsubj=${j.subject_idx}\nfocus=${j.today_focus_secs}\ntotal=${j.total_focus_secs}\nsessions=${j.sessions_count}\ndistractions=${j.distractions}\nstreak=${j.streak_days}\nday=${j.last_day_ymd}\n"
+    for i in 0..j.tasks.len() {
+        let d: u64 = if j.tasks[i].done { 1 } else { 0 }
+        out.push("task=$d|${j.tasks[i].title}\n")
+    }
+    for i in 0..j.history.len() {
+        let s = j.history[i]
+        out.push("sess=${s.subj_idx}|${s.mode}|${s.duration_secs}|${s.purity}\n")
+    }
+    out
+}
+
+pub fn parse_journal(text: str) -> JournalData {
+    let j = default_journal()
+    let has_total = false
     let lines = text.lines()
     for i in 0..lines.len() {
         let line = lines[i].trim()
         if line.starts_with("world=") {
-            p.world = (std.num.parse_u64(line.replace("world=", "")) ?? 0) % WORLD_COUNT
+            j.world = (std.num.parse_u64(line.replace("world=", "")) ?? 0) % WORLD_COUNT
         } else if line.starts_with("mode=") {
-            p.mode = (std.num.parse_u64(line.replace("mode=", "")) ?? 0) % 4
+            j.mode = (std.num.parse_u64(line.replace("mode=", "")) ?? 0) % 4
         } else if line.starts_with("tr=") {
-            p.is_tr = (std.num.parse_u64(line.replace("tr=", "")) ?? 0) == 1
+            j.is_tr = (std.num.parse_u64(line.replace("tr=", "")) ?? 0) == 1
         } else if line.starts_with("vol=") {
             let v = std.num.parse_u64(line.replace("vol=", "")) ?? 55
-            p.volume_pct = if v > 100 { 100 } else { v }
+            j.volume_pct = if v > 100 { 100 } else { v }
         } else if line.starts_with("muted=") {
-            p.muted = (std.num.parse_u64(line.replace("muted=", "")) ?? 0) == 1
+            j.muted = (std.num.parse_u64(line.replace("muted=", "")) ?? 1) == 1
+        } else if line.starts_with("goal=") {
+            let g = std.num.parse_u64(line.replace("goal=", "")) ?? 180
+            j.daily_goal_mins = if g < 30 { 30 } else if g > 720 { 720 } else { g }
+        } else if line.starts_with("subj=") {
+            j.subject_idx = (std.num.parse_u64(line.replace("subj=", "")) ?? 0) % SUBJECT_COUNT
         } else if line.starts_with("focus=") {
-            p.focus_secs = std.num.parse_u64(line.replace("focus=", "")) ?? 0
+            j.today_focus_secs = std.num.parse_u64(line.replace("focus=", "")) ?? 0
+        } else if line.starts_with("total=") {
+            j.total_focus_secs = std.num.parse_u64(line.replace("total=", "")) ?? 0
+            has_total = true
         } else if line.starts_with("sessions=") {
-            p.sessions = std.num.parse_u64(line.replace("sessions=", "")) ?? 0
+            j.sessions_count = std.num.parse_u64(line.replace("sessions=", "")) ?? 0
         } else if line.starts_with("distractions=") {
-            p.distractions = std.num.parse_u64(line.replace("distractions=", "")) ?? 0
+            j.distractions = std.num.parse_u64(line.replace("distractions=", "")) ?? 0
+        } else if line.starts_with("streak=") {
+            j.streak_days = std.num.parse_u64(line.replace("streak=", "")) ?? 0
+        } else if line.starts_with("day=") {
+            j.last_day_ymd = std.num.parse_u64(line.replace("day=", "")) ?? 0
+        } else if line.starts_with("task=") {
+            let body = line.replace("task=", "")
+            let parts = body.split("|")
+            if parts.len() >= 2 {
+                let d = (std.num.parse_u64(parts[0]) ?? 0) == 1
+                let clean = sanitize_title(parts[1])
+                if clean.len() > 0 && j.tasks.len() < 14 {
+                    j.tasks.push(StudyTask { title: clean, done: d })
+                }
+            }
+        } else if line.starts_with("sess=") {
+            let body = line.replace("sess=", "")
+            let parts = body.split("|")
+            if parts.len() >= 4 && j.history.len() < 30 {
+                let s_idx = (std.num.parse_u64(parts[0]) ?? 0) % SUBJECT_COUNT
+                let s_mode = (std.num.parse_u64(parts[1]) ?? 0) % 4
+                let s_secs = std.num.parse_u64(parts[2]) ?? 0
+                let s_pur = std.num.parse_u64(parts[3]) ?? 100
+                j.history.push(SessionEntry {
+                    subj_idx: s_idx,
+                    mode: s_mode,
+                    duration_secs: s_secs,
+                    purity: if s_pur > 100 { 100 } else { s_pur },
+                })
+            }
         }
     }
-    p
-}
-
-pub fn load_prefs(path: str) -> Prefs needs { std.sys.Fs } {
-    let ok = std.sys.Fs.exists(path) catch { _ => return default_prefs() }
-    if !ok {
-        return default_prefs()
+    if !has_total {
+        j.total_focus_secs = j.today_focus_secs
     }
-    let txt = std.sys.Fs.read_text(path) catch { _ => return default_prefs() }
-    parse_prefs(txt)
+    j
 }
 
-pub fn save_prefs(path: str, p: Prefs) needs { std.sys.Fs } {
-    let data = serialize_prefs(p)
+pub fn load_journal(path: str) -> JournalData needs { std.sys.Fs } {
+    let ok = std.sys.Fs.exists(path) catch { _ => return default_journal() }
+    if !ok {
+        return default_journal()
+    }
+    let txt = std.sys.Fs.read_text(path) catch { _ => return default_journal() }
+    parse_journal(txt)
+}
+
+pub fn save_journal(path: str, j: JournalData) needs { std.sys.Fs } {
+    let data = serialize_journal(j)
     std.sys.write_text(path, data) catch { _ => () }
 }

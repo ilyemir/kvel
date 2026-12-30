@@ -3,8 +3,12 @@
 **A minimalist, zero-bloat pixel-art study timer and Flowmodoro/Pomodoro desktop app written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).** It renders six seamless `8.0s` looping pixel-art worlds directly onto a native Linux X11 window (`~383 KB` binary), mixes studio-EQ `44.1 kHz` ambient soundscapes with warm study brown noise via PulseAudio, and starts muted by default.
 
 <p align="center">
-  <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL Campfire world with minimalist obsidian HUD" />
-  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura world with crisp 5x7 pixel chronometer" />
+  <img src="assets/screenshots/hud-idle.png" width="49%" alt="VIGIL full-bleed Campfire world with razor-thin bottom bar" />
+  <img src="assets/screenshots/hud-journal.png" width="49%" alt="VIGIL frosted Journal drawer with Knight rank, subjects, tasks, and mixer" />
+</p>
+<p align="center">
+  <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL unobstructed focus mode with minimal bottom clock sliver" />
+  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura morning bay world with translucent frosted controls" />
 </p>
 
 ## Six Seamless Pixel-Art Worlds
@@ -33,9 +37,10 @@ VIGIL was rewritten from scratch in **[Blood](https://github.com/anomalyco/blood
 
 - **Study modes:** `FLOW` (Flowmodoro with 1:5 earned break and Deep Flow state after 25 min), `25/5` Pomodoro, `50/10` Pomodoro, and `STOP` stopwatch.
 - **Frosted-glass minimalist UI (`v1.1`):** Real 2-pass separable software box blur + translucent glass pills, built-in crisp `5x7` bitmap pixel font, text-only navigation with accent underlines, world-switch caption toast, hover borders, single-source-of-truth click hitboxes, and auto-hiding chrome during focus.
-- **Wallpaper focus glide (`v1.1`):** The world rests quietly dimmed with the timer centered before you begin. When you start, the scene blooms bright and the chronometer glides smoothly down to a slim bottom frosted dock so the wallpaper stays wide open — without hijacking OS fullscreen (`F` / `F11` toggles fullscreen manually if you want it). The app also opens dynamically at ~75% of screen width centered in 16:9.
+- **Full-bleed wallpaper & focus sliver:** Zero center box — the pixel-art wallpaper fills the entire window right from launch at ~75% screen width (16:9 centered). During focus, the top bar melts away and the bottom bar collapses to a tiny sliver leaving >99% unobstructed artwork. Press `H` for 100% HUD-free wallpaper mode, or `F` / `F11` for manual fullscreen.
+- **Restored frosted Journal drawer (`J`):** Knight Rank & XP bar (`Lv.1 Ember Keeper` → `Lv.6 Arcane Sage`), streak & focus purity %, adjustable daily goal (`-/+`), 5 color-coded subject chips (`MATH`, `ALGO`, `PHYS`, `READ`, `SETS`), interactive **Tasks** checklist with live keyboard typing (`N` to jump straight in), **Sessions** history, and a **4-Channel Ambient Mixer** (`campfire`, `rain`, `wind`, `brown` with `WORLD` preset reset).
 - **44.1 kHz ambient mixer (muted by default):** Seamless crossfaded CC0 stems (`campfire`, `rain`, `wind`), warm low-pass **brown noise** for deep study, completion bell chime, and soft wooden UI clicks on a lock-free PulseAudio thread.
-- **Local study log:** Press `J` to view today's focus minutes, completed sessions, and distractions. Preferences persist cleanly to `~/.config/vigil_blood.ini` (always launching muted).
+- **Persistent local journal:** Preferences, Knight rank XP, tasks, and latest 30 sessions persist cleanly to `~/.config/vigil_blood.ini` (always launching muted).
 - **Bilingual interface:** Instant `EN` / `TR` toggle.
 
 ## Quick Start
@@ -88,7 +93,9 @@ blood build -o vigil
 | `DONE` | Finish and log the current focus session |
 | `M` or `OFF` / `%` pill | Toggle ambient sound (starts muted by default) |
 | `+` / `-` or scroll wheel | Adjust master volume |
-| `J` or `LOG` | Toggle today's study summary overlay |
+| `J` or `JOURNAL` | Toggle frosted Journal drawer (Rank, Goal, Subjects, Tasks, Sessions, Mixer) |
+| `N` | Open Journal directly on Tasks input box |
+| `H` | Toggle 100% pure HUD-free wallpaper mode |
 | `D` | Record a distraction |
 | `L` or `EN` / `TR` | Toggle English / Turkish UI |
 | `F` or `F11` | Toggle fullscreen |

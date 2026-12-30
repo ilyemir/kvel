@@ -368,6 +368,15 @@ static inline void map_to_scene(int mx, int my, int *sx, int *sy) {
     *sy = y;
 }
 
+uint64_t vigil_today_ymd(void) {
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    return (uint64_t)(lt.tm_year + 1900) * 10000ULL +
+           (uint64_t)(lt.tm_mon + 1) * 100ULL +
+           (uint64_t)lt.tm_mday;
+}
+
 uint32_t vigil_win_poll_event(void) {
     if (!g_dpy) return (1u << 24);
     while (XPending(g_dpy) > 0) {
@@ -381,19 +390,21 @@ uint32_t vigil_win_poll_event(void) {
                 g_win_h = ev.xconfigure.height;
             }
         } else if (ev.type == KeyPress) {
-            KeySym ks = XLookupKeysym(&ev.xkey, 0);
-            if (ks == XK_Escape || ks == XK_q || ks == XK_Q) {
+            char kbuf[8];
+            KeySym ks = NoSymbol;
+            int n = XLookupString(&ev.xkey, kbuf, (int)sizeof(kbuf) - 1, &ks, NULL);
+            if (ks == XK_Escape) {
                 push_ev((2u << 24) | 27u);
-            } else if (ks == XK_space) {
-                push_ev((2u << 24) | 32u);
+            } else if (ks == XK_BackSpace) {
+                push_ev((2u << 24) | 8u);
+            } else if (ks == XK_Return || ks == XK_KP_Enter) {
+                push_ev((2u << 24) | 13u);
             } else if (ks == XK_Tab) {
                 push_ev((2u << 24) | 9u);
             } else if (ks == XK_F11) {
                 toggle_fullscreen_x11();
-            } else if (ks >= 32 && ks < 127) {
-                uint32_t ch = (uint32_t)ks;
-                if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
-                push_ev((2u << 24) | ch);
+            } else if (n == 1 && (unsigned char)kbuf[0] >= 32 && (unsigned char)kbuf[0] < 127) {
+                push_ev((2u << 24) | (uint32_t)(unsigned char)kbuf[0]);
             }
         } else if (ev.type == MotionNotify) {
             int sx = 0, sy = 0;
