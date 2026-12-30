@@ -1,0 +1,145 @@
+namespace vigil
+
+pub struct TimerState {
+    // mode: 0=Flowmodoro, 1=Pomo 25/5, 2=Pomo 50/10, 3=Stopwatch
+    pub mode: u64
+    // phase: 0=Idle, 1=Focus, 2=Break
+    pub phase: u64
+    pub running: bool
+    pub elapsed_ms: u64
+    pub target_ms: u64
+    pub distractions: u64
+    pub completed_sessions: u64
+    pub today_focus_secs: u64
+}
+
+pub fn new_timer() -> TimerState {
+    TimerState {
+        mode: 0,
+        phase: 0,
+        running: false,
+        elapsed_ms: 0,
+        target_ms: 0,
+        distractions: 0,
+        completed_sessions: 0,
+        today_focus_secs: 0,
+    }
+}
+
+pub fn mode_label(mode: u64) -> str {
+    if mode == 0 { "FLOW" }
+    else if mode == 1 { "25/5" }
+    else if mode == 2 { "50/10" }
+    else { "STOP" }
+}
+
+pub fn timer_is_deep_flow(t: TimerState) -> bool {
+    t.phase == 1 && t.running && t.elapsed_ms >= 25 * 60 * 1000
+}
+
+pub fn timer_toggle(mut t: TimerState) {
+    if t.phase == 0 {
+        t.phase = 1
+        t.elapsed_ms = 0
+        t.running = true
+        t.target_ms = if t.mode == 1 { 25 * 60 * 1000 } else if t.mode == 2 { 50 * 60 * 1000 } else { 0 }
+    } else {
+        t.running = !t.running
+    }
+}
+
+pub fn timer_cycle_mode(mut t: TimerState) {
+    t.mode = (t.mode + 1) % 4
+    if t.phase == 0 {
+        t.elapsed_ms = 0
+        t.target_ms = if t.mode == 1 { 25 * 60 * 1000 } else if t.mode == 2 { 50 * 60 * 1000 } else { 0 }
+    }
+}
+
+pub fn timer_start_break(mut t: TimerState) -> u64 {
+    let earned_secs = t.elapsed_ms / 1000
+    let focus_added = if t.phase == 1 { earned_secs } else { 0 }
+    if focus_added > 0 {
+        t.today_focus_secs += focus_added
+        t.completed_sessions += 1
+    }
+    let break_ms = if t.mode == 1 {
+        5 * 60 * 1000
+    } else if t.mode == 2 {
+        10 * 60 * 1000
+    } else {
+        let b = earned_secs / 5
+        let clamped = if b < 60 { 60 } else if b > 1800 { 1800 } else { b }
+        clamped * 1000
+    }
+    t.phase = 2
+    t.running = true
+    t.elapsed_ms = 0
+    t.target_ms = break_ms
+    focus_added
+}
+
+pub fn timer_finish(mut t: TimerState) -> u64 {
+    let added = if t.phase == 1 { t.elapsed_ms / 1000 } else { 0 }
+    if added > 0 {
+        t.today_focus_secs += added
+        t.completed_sessions += 1
+    }
+    t.phase = 0
+    t.running = false
+    t.elapsed_ms = 0
+    t.target_ms = 0
+    added
+}
+
+// Returns true if a phase completed (play bell chime!).
+pub fn timer_tick(mut t: TimerState, dt_ms: u64) -> bool {
+    if !t.running || t.phase == 0 {
+        return false
+    }
+    t.elapsed_ms += dt_ms
+    if t.target_ms > 0 && t.elapsed_ms >= t.target_ms {
+        if t.phase == 1 {
+            let _ = timer_start_break(mut t)
+        } else {
+            t.phase = 0
+            t.running = false
+            t.elapsed_ms = 0
+            t.target_ms = 0
+        }
+        return true
+    }
+    false
+}
+
+pub fn format_mmss(total_secs: u64) -> str {
+    let m = total_secs / 60
+    let s = total_secs % 60
+    let ms = if m < 10 { "0$m" } else { "$m" }
+    let ss = if s < 10 { "0$s" } else { "$s" }
+    "$ms:$ss"
+}
+
+pub fn timer_display_text(t: TimerState) -> str {
+    if t.phase == 2 && t.target_ms > t.elapsed_ms {
+        format_mmss((t.target_ms - t.elapsed_ms) / 1000)
+    } else if (t.mode == 1 || t.mode == 2) && t.phase == 1 && t.target_ms > t.elapsed_ms {
+        format_mmss((t.target_ms - t.elapsed_ms) / 1000)
+    } else if t.phase == 0 && t.mode == 1 {
+        "25:00"
+    } else if t.phase == 0 && t.mode == 2 {
+        "50:00"
+    } else {
+        format_mmss(t.elapsed_ms / 1000)
+    }
+}
+
+pub fn timer_progress(t: TimerState) -> f64 {
+    if t.target_ms > 0 {
+        clamp_f64(t.elapsed_ms.to_f64() / t.target_ms.to_f64(), 0.0, 1.0)
+    } else {
+        // Flowmodoro / Stopwatch cycles visual ring gently over 25 min deep flow block
+        let cycle: u64 = 25 * 60 * 1000
+        clamp_f64((t.elapsed_ms % cycle).to_f64() / cycle.to_f64(), 0.0, 1.0)
+    }
+}

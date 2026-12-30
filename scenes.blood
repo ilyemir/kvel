@@ -1,0 +1,430 @@
+namespace vigil
+
+pub fn load_scene_rgb(path: str) -> Vec<u32> needs { std.sys.Fs } {
+    let total = SCENE_W * SCENE_H
+    let out = Vec.with_capacity<u32>(total)
+    let raw = std.sys.Fs.read(path) catch { _ => return Vec.filled(total, 0x0C0C0E) }
+    if raw.len() < total * 3 {
+        return Vec.filled(total, 0x0C0C0E)
+    }
+    for i in 0..total {
+        let k = i * 3
+        let r = raw[k].to_u32()
+        let g = raw[k + 1].to_u32()
+        let b = raw[k + 2].to_u32()
+        out.push((r << 16) | (g << 8) | b)
+    }
+    out
+}
+
+// =========================================================================
+// WORLD 0: CAMPFIRE — Smoldering coals ("kozlenme"), zero pasted flame cone!
+// =========================================================================
+fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, ang: f64, deep_flow: bool) {
+    let power = if deep_flow { 1.25 } else { 1.0 }
+    let pulse = (sin_f64(ang) * 0.55 + sin_f64(ang * 2.0 + 0.7) * 0.30 + cos_f64(ang * 3.0) * 0.15)
+    let n_cx = cos_f64(ang) * 1.1
+    let n_cy = sin_f64(ang) * 1.1
+
+    // 1. Existing firepit smoldering coals in-place (x: 134..174, y: 245..272)
+    for y in 245..273i64 {
+        for x in 134..175i64 {
+            let c = get_px(base, x, y)
+            let r = ch_r(c).to_f64()
+            let g = ch_g(c).to_f64()
+            let b = ch_b(c).to_f64()
+            if r > 62.0 && r > g + 16.0 && (r - b) > 26.0 {
+                let n = value_noise(x.to_f64() * 0.24 + n_cx, y.to_f64() * 0.24 + n_cy)
+                let wave = 0.72 + n * 0.55 + pulse * 0.16 * power
+                let col = if r > 175.0 && g > 110.0 {
+                    // Hot yellow coal core flaring gently
+                    if wave > 1.05 { 0xFFF0B4 } else { 0xF59E34 }
+                } else if r > 115.0 {
+                    // Ember orange
+                    if wave > 1.0 { 0xF26D2E } else { 0xC43922 }
+                } else {
+                    // Deep smoldering crimson
+                    if wave > 0.95 { 0xB83220 } else { 0x7E1C16 }
+                }
+                blend_px(mut dst, x, y, col, clamp_f64(0.32 + n * 0.38, 0.20, 0.74))
+            }
+        }
+    }
+
+    // 2. Existing red-lit cliff rocks gently breathing with the embers (no warp!)
+    let rock_scale = clamp_f64(0.06 + (pulse * 0.5 + 0.5) * 0.12 * power, 0.0, 0.22)
+    for y in 160..280i64 {
+        for x in 48..250i64 {
+            let c = get_px(base, x, y)
+            let r = ch_r(c).to_f64()
+            let g = ch_g(c).to_f64()
+            if r > g + 18.0 && r < 165.0 {
+                add_px(mut dst, x, y, 0xD8482C, rock_scale * (r / 150.0))
+            }
+        }
+    }
+
+    // 3. Soft Bayer-dithered coal glow halo above the pit
+    let glow_s = clamp_f64((0.11 + pulse * 0.05) * power, 0.05, 0.22)
+    draw_dithered_glow(mut dst, 154, 260, 88, 1.45, 0xE85A34, glow_s)
+
+    // 4. Only 9 delicate 1px lazy dying sparks rising very slowly (1 wrap / 8s)
+    let count: i64 = if deep_flow { 13 } else { 9 }
+    for i in 0..count {
+        let seed = hash2(i, 71)
+        let m = fract_f64(seed + u)
+        let sway = sin_f64(ang + i.to_f64() * 1.4) * (2.5 + m * 5.0)
+        let sx = (154.0 + (hash2(i, 91) - 0.5) * 18.0 + sway).to_i64()
+        let sy = (256.0 - m * 124.0).to_i64()
+        let fade = 1.0 - m
+        let col = if m < 0.35 { 0xFFD984 } else if m < 0.72 { 0xDF6428 } else { 0x9E2E1E }
+        blend_px(mut dst, sx, sy, col, fade * fade * 0.90)
+    }
+
+    // 5. Crescent moon calm silver breath + slow twinkling stars
+    let moon_p = sin_f64(ang) * 0.5 + 0.5
+    draw_dithered_glow(mut dst, 563, 46, 32, 1.0, 0xD8E2EC, 0.05 + moon_p * 0.04)
+    let stars_x: [i64; 8] = [246, 294, 338, 382, 418, 466, 510, 602]
+    let stars_y: [i64; 8] = [36, 58, 28, 62, 40, 26, 52, 78]
+    for i in 0..8 {
+        let tw = sin_f64(ang + i.to_f64() * 1.1) * 0.5 + 0.5
+        if tw > 0.35 {
+            draw_sparkle(mut dst, stars_x[i], stars_y[i], 0xEDE6D8, (tw - 0.30) * 0.78, i == 0 || i == 2)
+        }
+    }
+}
+
+// =========================================================================
+// WORLD 1: SAKURA (exd3w8) — Drifting petals, calm water glint, sun breath
+// =========================================================================
+fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, ang: f64, deep_flow: bool) {
+    // 1. Soft morning coral sun breathing halo (158, 98)
+    let sun_p = sin_f64(ang) * 0.5 + 0.5
+    draw_dithered_glow(mut dst, 158, 98, 46, 1.0, 0xF5A492, 0.06 + sun_p * 0.05)
+
+    // 2. Calm horizontal water reflection glints strictly on river surface (y: 316..358)
+    for i in 0..16i64 {
+        let wx = 32 + ((i * 41) % 576)
+        let wy = 319 + ((i * 11) % 36)
+        let c = get_px(base, wx, wy)
+        if luma_px(c) > 95.0 {
+            let tw = sin_f64(ang + i.to_f64() * 0.9) * 0.5 + 0.5
+            if tw > 0.42 {
+                let len = 2 + (i % 4)
+                fill_rect(mut dst, wx, wy, len, 1, 0xF4F6F8, (tw - 0.40) * 0.45)
+            }
+        }
+    }
+
+    // 3. Subtle 1px tail-tip breath on perched bird (468, 120..129)
+    let tail_phase = sin_f64(ang * 2.0)
+    if tail_phase > 0.55 {
+        let tip = get_px(base, 468, 126)
+        blend_px(mut dst, 469, 127, tip, 0.55)
+    }
+
+    // 4. Slow drifting two-tone sakura petals across sky & bridge (1 wrap / 8s!)
+    let petal_count: i64 = if deep_flow { 24 } else { 18 }
+    for i in 0..petal_count {
+        let seed_t = hash2(i, 19)
+        let seed_x = hash2(i, 37)
+        let m = fract_f64(seed_t + u)
+        // Originate gracefully from the upper-right sakura canopy down-left
+        let start_x = 340.0 + seed_x * 300.0
+        let sway = sin_f64(ang + i.to_f64() * 1.5) * 14.0
+        let px = (start_x - m * 360.0 + sway).to_i64()
+        let py = (10.0 + m * 340.0).to_i64()
+        if px >= 0 && px < SCENE_W.to_i64() && py >= 0 && py < SCENE_H.to_i64() {
+            let col = if (i % 2) == 0 { 0xF2AEB9 } else { 0xFDE4E8 }
+            let alpha = if m < 0.08 { m / 0.08 } else if m > 0.90 { (1.0 - m) / 0.10 } else { 0.92 }
+            blend_px(mut dst, px, py, col, alpha)
+            if (i % 3) == 0 {
+                blend_px(mut dst, px + 1, py, 0xFDE4E8, alpha * 0.72)
+            }
+        }
+    }
+}
+
+// =========================================================================
+// WORLD 2: DUSK (pomo69) — ZERO warping! Streetlamp, moths, valley lights
+// =========================================================================
+fn anim_dusk(_base: Vec<u32>, mut dst: Vec<u32>, _u: f64, ang: f64, deep_flow: bool) {
+    let deep = if deep_flow { 1.3 } else { 1.0 }
+
+    // 1. Slow breathing streetlamp halo & sidewalk spill (zero sky/tree warp!)
+    let lamp_p = sin_f64(ang) * 0.5 + 0.5
+    draw_dithered_glow(mut dst, 491, 108, 42, 1.0, 0xF5B874, (0.14 + lamp_p * 0.10) * deep)
+    draw_dithered_glow(mut dst, 492, 324, 58, 2.2, 0xF09C7A, (0.07 + lamp_p * 0.05) * deep)
+
+    // 2. Two tiny moths lazily orbiting the lamp (1 full orbit per 8s)
+    for i in 0..2i64 {
+        let dir = if i == 0 { 1.0 } else { -1.0 }
+        let a = ang * dir + i.to_f64() * 2.4
+        let rx = 16.0 + i.to_f64() * 6.0
+        let ry = 10.0 + i.to_f64() * 4.0
+        let mx = (491.0 + cos_f64(a) * rx).to_i64()
+        let my = (108.0 + sin_f64(a) * ry).to_i64()
+        blend_px(mut dst, mx, my, 0xFFEBC8, 0.76)
+    }
+
+    // 3. Calm twinkling 1px distant valley city lights
+    for i in 0..20i64 {
+        let cx = 128 + ((i * 29) % 230)
+        let cy = 240 + ((i * 11) % 28)
+        let tw = sin_f64(ang + i.to_f64() * 1.7) * 0.5 + 0.5
+        if tw > 0.38 {
+            let col = if (i % 4) == 0 { 0xFFA8B8 } else { 0xFFDC8E }
+            blend_px(mut dst, cx, cy, col, (tw - 0.32) * 0.85)
+        }
+    }
+
+    // 4. Cozy right house window warm breath
+    let win_p = sin_f64(ang) * 0.5 + 0.5
+    fill_rect(mut dst, 574, 192, 62, 48, 0xF5A47A, 0.03 + win_p * 0.05)
+
+    // 5. Four quiet evening stars
+    let sx: [i64; 4] = [306, 386, 446, 288]
+    let sy: [i64; 4] = [36, 82, 22, 128]
+    for i in 0..4 {
+        let tw = sin_f64(ang + i.to_f64() * 1.6) * 0.5 + 0.5
+        if tw > 0.38 {
+            draw_sparkle(mut dst, sx[i], sy[i], 0xE8ECFF, (tw - 0.34) * 0.82, false)
+        }
+    }
+}
+
+// =========================================================================
+// WORLD 3: MIDNIGHT (6lgq3l) — Slow peaceful snow, pole beacon, windows
+// =========================================================================
+fn anim_midnight(_base: Vec<u32>, mut dst: Vec<u32>, u: f64, ang: f64, deep_flow: bool) {
+    // 1. Calm slow twinkling stars
+    let sx: [i64; 8] = [118, 184, 264, 342, 414, 526, 582, 216]
+    let sy: [i64; 8] = [42, 72, 34, 56, 40, 62, 112, 134]
+    for i in 0..8 {
+        let tw = sin_f64(ang + i.to_f64() * 1.3) * 0.5 + 0.5
+        if tw > 0.36 {
+            draw_sparkle(mut dst, sx[i], sy[i], 0xE6EEFF, (tw - 0.30) * 0.80, i == 2 || i == 4)
+        }
+    }
+
+    // 2. Slow breathing red warning beacon on foreground utility pole (486, 126)
+    let beacon = sin_f64(ang) * 0.5 + 0.5
+    draw_dithered_glow(mut dst, 486, 126, 16, 1.0, 0xF54E48, 0.14 + beacon * 0.42)
+    blend_px(mut dst, 486, 126, 0xFFCEC8, 0.35 + beacon * 0.55)
+
+    // 3. Calm breathing apartment windows
+    let wx: [i64; 7] = [114, 170, 222, 246, 266, 382, 560]
+    let wy: [i64; 7] = [290, 290, 290, 338, 224, 298, 206]
+    let ww: [i64; 7] = [4, 4, 4, 4, 3, 9, 4]
+    let wh: [i64; 7] = [9, 9, 9, 9, 5, 4, 5]
+    for i in 0..7 {
+        let p = sin_f64(ang + i.to_f64() * 1.5) * 0.5 + 0.5
+        let col = if (i % 2) == 0 { 0xFFE6B8 } else { 0xF5BE9C }
+        fill_rect(mut dst, wx[i], wy[i], ww[i], wh[i], col, 0.04 + p * 0.18)
+    }
+
+    // 4. Streetlamp cones breathing softly
+    let lp = (sin_f64(ang) * 0.5 + 0.5) * (if deep_flow { 1.35 } else { 1.0 })
+    let lamps: [i64; 5] = [30, 170, 304, 436, 578]
+    for i in 0..5 {
+        draw_dithered_glow(mut dst, lamps[i], 310, 26, 0.9, 0xF2EBD8, 0.03 + lp * 0.04)
+    }
+
+    // 5. Peaceful slow snowfall (1 wrap / 8s = ~45 px/s, gentle +-5px sway!)
+    for i in 0..52i64 {
+        let sy0 = hash2(i, 17)
+        let sx0 = hash2(i, 31)
+        let y = fract_f64(sy0 + u) * SCENE_H.to_f64()
+        let sway = sin_f64(ang + i.to_f64() * 1.3) * 5.0
+        let x = fract_f64(sx0 + sway / SCENE_W.to_f64()) * SCENE_W.to_f64()
+        blend_px(mut dst, x.to_i64(), y.to_i64(), 0xBFD0E0, 0.44)
+    }
+    for i in 0..18i64 {
+        let sy0 = hash2(i, 61)
+        let sx0 = hash2(i, 79)
+        let y = fract_f64(sy0 + u) * SCENE_H.to_f64()
+        let sway = sin_f64(ang + i.to_f64() * 1.8) * 7.0
+        let x = fract_f64(sx0 + sway / SCENE_W.to_f64()) * SCENE_W.to_f64()
+        let ix = x.to_i64()
+        let iy = y.to_i64()
+        blend_px(mut dst, ix, iy, 0xECF2F8, 0.78)
+        blend_px(mut dst, ix + 1, iy, 0xECF2F8, 0.42)
+    }
+}
+
+// =========================================================================
+// WORLD 4: PAYPHONE (oxzo55) — ZERO booth/base warping! In-place puddles
+// =========================================================================
+fn anim_payphone(base: Vec<u32>, mut dst: Vec<u32>, u: f64, ang: f64, deep_flow: bool) {
+    // 1. Calm fluorescent booth lamp hum with one brief gentle dip per 8s
+    let hum = sin_f64(ang * 2.0) * 0.5 + 0.5
+    let dip = (u > 0.74 && u < 0.765) && !deep_flow
+    let lp = if dip { 0.48 } else { 0.88 + hum * 0.16 }
+    fill_rect(mut dst, 417, 77, 46, 13, 0xF5DFA6, 0.05 * lp)
+    draw_dithered_glow(mut dst, 462, 98, 70, 1.05, 0xF5DFA6, 0.12 * lp)
+    draw_dithered_glow(mut dst, 464, 210, 58, 1.2, 0x52B6B0, 0.06 * lp)
+
+    // 2. Rock-solid booth base! Pure IN-PLACE color/brightness breathing on puddle reflections
+    let r_pulse = sin_f64(ang * 2.0) * 0.5 + 0.5
+    for y in 276..350i64 {
+        for x in 308..342i64 {
+            let c = get_px(base, x, y)
+            if luma_px(c) > 42.0 && ch_r(c) > ch_g(c) + 12 {
+                let row_wave = sin_f64(ang * 2.0 + y.to_f64() * 0.25) * 0.5 + 0.5
+                add_px(mut dst, x, y, 0xE86268, row_wave * 0.14)
+            }
+        }
+    }
+    // Strictly below concrete booth step (y >= 314) so the booth itself NEVER moves or warps!
+    for y in 314..358i64 {
+        for x in 406..514i64 {
+            let c = get_px(base, x, y)
+            if luma_px(c) > 38.0 {
+                let row_wave = sin_f64(ang + y.to_f64() * 0.30) * 0.5 + 0.5
+                add_px(mut dst, x, y, 0x5ABCB4, row_wave * 0.09)
+            }
+        }
+    }
+
+    // 3. Distant overpass signal lights pulsing softly
+    let lx: [i64; 4] = [322, 366, 114, 285]
+    let ly: [i64; 4] = [86, 134, 112, 62]
+    let lc: [u32; 4] = [0xF57A54, 0xF55E54, 0xE85454, 0xFFEAB8]
+    for i in 0..4 {
+        let p = sin_f64(ang + i.to_f64() * 1.4) * 0.5 + 0.5
+        draw_dithered_glow(mut dst, lx[i], ly[i], 7, 1.0, lc[i], 0.16 + p * 0.24)
+    }
+
+    // 4. Slower, calmer 2-depth diagonal midnight rain (2 wraps / 8s!)
+    for i in 0..76i64 {
+        let sy0 = hash2(i, 13)
+        let sx0 = hash2(i, 29)
+        let py = fract_f64(sy0 + u * 2.0) * SCENE_H.to_f64()
+        let px = fract_f64(sx0 - (py * 0.16) / SCENE_W.to_f64()) * SCENE_W.to_f64()
+        let ix = px.to_i64()
+        let iy = py.to_i64()
+        let in_booth = ix >= 420 && ix <= 504 && iy >= 98 && iy <= 278
+        let a = if in_booth { 0.06 } else { 0.20 }
+        blend_px(mut dst, ix, iy, 0x78A8B2, a)
+        blend_px(mut dst, ix, iy + 2, 0x78A8B2, a * 0.65)
+    }
+    for i in 0..34i64 {
+        let sy0 = hash2(i, 43)
+        let sx0 = hash2(i, 59)
+        let py = fract_f64(sy0 + u * 2.0) * SCENE_H.to_f64()
+        let px = fract_f64(sx0 - (py * 0.20) / SCENE_W.to_f64()) * SCENE_W.to_f64()
+        let ix = px.to_i64()
+        let iy = py.to_i64()
+        for k in 0..4i64 {
+            blend_px(mut dst, ix - k / 3, iy + k, 0xB4DCE0, 0.26 - k.to_f64() * 0.05)
+        }
+    }
+
+    // 5. Delicate raindrop splashes on booth roof & wet foreground asphalt
+    for i in 0..8i64 {
+        let life = fract_f64(hash2(i, 97) + u * 2.0)
+        if life < 0.28 {
+            let f = life / 0.28
+            let sx = if i < 4 { 418 + ((i * 23) % 82) } else { 140 + ((i * 71) % 380) }
+            let sy = if i < 4 { 76 } else { 324 + ((i * 11) % 28) }
+            let sp = (f * 2.5).to_i64()
+            let a = (1.0 - f) * 0.45
+            blend_px(mut dst, sx - sp, sy, 0xB4DCE0, a)
+            blend_px(mut dst, sx + sp, sy, 0xB4DCE0, a)
+        }
+    }
+    let _ = r_pulse
+}
+
+// =========================================================================
+// WORLD 5: SHIRO (ymp23d) — Pre-cleaned sky! One calm bird flock, mist
+// =========================================================================
+fn anim_shiro(_base: Vec<u32>, mut dst: Vec<u32>, u: f64, ang: f64, deep_flow: bool) {
+    // 1. Calm drifting valley mist bands (zero tree warping!)
+    let nx_loop = cos_f64(ang) * 0.9
+    let ny_loop = sin_f64(ang) * 0.9
+    for y in 134..226i64 {
+        let vy = (y - 134).to_f64() / 92.0
+        let v_env = sin_f64(vy * PI)
+        for x in 334..SCENE_W.to_i64() {
+            let edge = clamp_f64((x - 334).to_f64() / 76.0, 0.0, 1.0)
+            let n = value_noise(x.to_f64() * 0.020 + nx_loop, y.to_f64() * 0.075 + ny_loop)
+            if n > 0.54 {
+                let a = (n - 0.54) * 1.8 * v_env * edge * 0.13
+                if a > bayer4(x, y) * 0.05 {
+                    blend_px(mut dst, x, y, 0xAEC2C8, a)
+                }
+            }
+        }
+    }
+
+    // 2. Warm candlelit castle shoji windows breathing slowly
+    let deep = if deep_flow { 1.3 } else { 1.0 }
+    let wx: [i64; 3] = [267, 239, 216]
+    let wy: [i64; 3] = [161, 127, 173]
+    let ww: [i64; 3] = [13, 4, 5]
+    let wh: [i64; 3] = [6, 4, 4]
+    for i in 0..3 {
+        let p = (sin_f64(ang + i.to_f64() * 1.7) * 0.5 + 0.5) * deep
+        fill_rect(mut dst, wx[i], wy[i], ww[i], wh[i], 0xFFD886, 0.08 + p * 0.14)
+        draw_dithered_glow(mut dst, wx[i] + ww[i] / 2, wy[i] + wh[i] / 2, 12 + ww[i] / 2, 1.2, 0xFFD886, 0.06 * p)
+    }
+
+    // 3. ONE calm flock of 5 tiny pixel birds gliding slowly right (no duplicate static birds!)
+    let bird_col: u32 = 0x1E2A32
+    for i in 0..5i64 {
+        let seed = hash2(i, 37)
+        let prog = fract_f64(seed + u)
+        let bx = (330.0 + prog * 305.0).to_i64()
+        let by = (62.0 + i.to_f64() * 14.0 + sin_f64(ang + i.to_f64()) * 3.5).to_i64()
+        let flap = sin_f64(ang * 4.0 + i.to_f64() * 1.5) > 0.0
+        if bx >= 332 && bx < SCENE_W.to_i64() - 3 && by >= 36 && by < 142 {
+            set_px(mut dst, bx, by, bird_col)
+            if flap {
+                set_px(mut dst, bx - 1, by - 1, bird_col)
+                set_px(mut dst, bx + 1, by - 1, bird_col)
+            } else {
+                set_px(mut dst, bx - 1, by + 1, bird_col)
+                set_px(mut dst, bx + 1, by + 1, bird_col)
+            }
+        }
+    }
+
+    // 4. Calm horizontal glints on the distant mountain lake
+    for i in 0..12i64 {
+        let lx = 460 + ((i * 39) % 168)
+        let ly = 178 + ((i * 13) % 48)
+        let tw = sin_f64(ang + i.to_f64() * 0.9)
+        if tw > 0.25 {
+            fill_rect(mut dst, lx, ly, 3 + (i % 4), 1, 0xC2D8DE, 0.24)
+        }
+    }
+}
+
+pub fn render_world_frame(
+    world_idx: u64,
+    base: Vec<u32>,
+    mut dst: Vec<u32>,
+    time_secs: f64,
+    deep_flow: bool,
+) {
+    for i in 0..base.len() {
+        dst[i] = base[i]
+    }
+    let u = fract_f64(time_secs / LOOP_SECS)
+    let ang = u * TAU
+    let w = world_idx % WORLD_COUNT
+    if w == 0 {
+        anim_campfire(base, mut dst, u, ang, deep_flow)
+    } else if w == 1 {
+        anim_sakura(base, mut dst, u, ang, deep_flow)
+    } else if w == 2 {
+        anim_dusk(base, mut dst, u, ang, deep_flow)
+    } else if w == 3 {
+        anim_midnight(base, mut dst, u, ang, deep_flow)
+    } else if w == 4 {
+        anim_payphone(base, mut dst, u, ang, deep_flow)
+    } else {
+        anim_shiro(base, mut dst, u, ang, deep_flow)
+    }
+}

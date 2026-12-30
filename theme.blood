@@ -1,0 +1,133 @@
+namespace vigil
+
+pub const SCENE_W: u64 = 640
+pub const SCENE_H: u64 = 360
+pub const WORLD_COUNT: u64 = 6
+pub const LOOP_SECS: f64 = 8.0
+
+pub struct WorldInfo {
+    pub id: u64
+    pub slug: str
+    pub name_en: str
+    pub name_tr: str
+    pub subtitle: str
+    pub accent: u32
+    pub accent_alt: u32
+    pub bg_hud: u32
+    pub light_sky: bool
+    pub mix_campfire: f32
+    pub mix_rain: f32
+    pub mix_wind: f32
+    pub mix_gamma: f32
+}
+
+pub fn world_info(idx: u64) -> WorldInfo {
+    let i = idx % WORLD_COUNT
+    if i == 0 {
+        WorldInfo {
+            id: 0,
+            slug: "campfire",
+            name_en: "Campfire",
+            name_tr: "Kamp",
+            subtitle: "Embers on the cliff",
+            accent: 0xE85D3F,
+            accent_alt: 0xF5B84C,
+            bg_hud: 0x0E0C0C,
+            light_sky: false,
+            mix_campfire: 0.78,
+            mix_rain: 0.0,
+            mix_wind: 0.16,
+            mix_gamma: 0.0,
+        }
+    } else if i == 1 {
+        WorldInfo {
+            id: 1,
+            slug: "sakura",
+            name_en: "Sakura",
+            name_tr: "Kopru",
+            subtitle: "Morning train over the bay",
+            accent: 0xE88D88,
+            accent_alt: 0x6F8BA0,
+            bg_hud: 0x161B22,
+            light_sky: true,
+            mix_campfire: 0.0,
+            mix_rain: 0.14,
+            mix_wind: 0.30,
+            mix_gamma: 0.36,
+        }
+    } else if i == 2 {
+        WorldInfo {
+            id: 2,
+            slug: "dusk",
+            name_en: "Dusk",
+            name_tr: "Tepe",
+            subtitle: "Streetlamp above the valley",
+            accent: 0xF0A565,
+            accent_alt: 0xE87DA0,
+            bg_hud: 0x101424,
+            light_sky: false,
+            mix_campfire: 0.0,
+            mix_rain: 0.08,
+            mix_wind: 0.42,
+            mix_gamma: 0.32,
+        }
+    } else if i == 3 {
+        WorldInfo {
+            id: 3,
+            slug: "midnight",
+            name_en: "Midnight",
+            name_tr: "Gece",
+            subtitle: "Quiet snow over the wires",
+            accent: 0xF0C886,
+            accent_alt: 0xE06C62,
+            bg_hud: 0x0B1018,
+            light_sky: false,
+            mix_campfire: 0.0,
+            mix_rain: 0.0,
+            mix_wind: 0.34,
+            mix_gamma: 0.44,
+        }
+    } else if i == 4 {
+        WorldInfo {
+            id: 4,
+            slug: "payphone",
+            name_en: "Payphone",
+            name_tr: "Kulube",
+            subtitle: "Rain on the glass",
+            accent: 0xF0D89C,
+            accent_alt: 0x58B8B0,
+            bg_hud: 0x0A1013,
+            light_sky: false,
+            mix_campfire: 0.0,
+            mix_rain: 0.72,
+            mix_wind: 0.24,
+            mix_gamma: 0.0,
+        }
+    } else {
+        WorldInfo {
+            id: 5,
+            slug: "shiro",
+            name_en: "Shiro",
+            name_tr: "Hisar",
+            subtitle: "Mist in the mountain keep",
+            accent: 0xC9A66B,
+            accent_alt: 0x7DB4B8,
+            bg_hud: 0x0E1418,
+            light_sky: false,
+            mix_campfire: 0.0,
+            mix_rain: 0.14,
+            mix_wind: 0.68,
+            mix_gamma: 0.0,
+        }
+    }
+}
+
+pub fn world_label(idx: u64, is_tr: bool) -> str {
+    let w = world_info(idx)
+    if is_tr { w.name_tr } else { w.name_en }
+}
+
+pub fn world_scene_path(idx: u64) -> str {
+    let w = world_info(idx)
+    "assets/scenes/${w.slug}.rgb"
+}

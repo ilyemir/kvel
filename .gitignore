@@ -1,5 +1,6 @@
-/target
-**/*.rs.bk
+vigil
+*.o
 *.tmp
 .DS_Store
-kadran-rapor-*.csv
+__pycache__/
+/tmp/

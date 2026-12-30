@@ -1,166 +1,125 @@
-<p align="center">
-  <img src="assets/logo.png" width="96" alt="VIGIL logo" />
-</p>
+# VIGIL
 
-<h1 align="center">VIGIL</h1>
+**A minimalist, zero-bloat pixel-art study timer and Flowmodoro/Pomodoro desktop app written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).** It renders six seamless `8.0s` looping pixel-art worlds directly onto a native Linux X11 window (`~383 KB` binary), mixes studio-EQ `44.1 kHz` ambient soundscapes with warm study brown noise via PulseAudio, and starts muted by default.
 
 <p align="center">
-  A lightweight cross-platform Rust study chronometer with five HD pixel-art worlds, Flowmodoro break banking, a 6-channel procedural DSP sound mixer, and a Braille terminal UI.
+  <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL Campfire world with minimalist obsidian HUD" />
+  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura world with crisp 5x7 pixel chronometer" />
 </p>
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F09B36?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/rust-edition%202024-B53B1B?style=flat-square" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-5AC2C9?style=flat-square" alt="Cross-platform" />
-  <img src="https://img.shields.io/badge/version-0.3.0-EDE5D6?style=flat-square" alt="Version 0.3.0" />
-</p>
+## Six Seamless Pixel-Art Worlds
 
-<p align="center">
-  <img src="assets/screenshots/vigil-cat.gif" width="48%" alt="VIGIL Cat animated scene" />
-  <img src="assets/screenshots/vigil-knight.gif" width="48%" alt="VIGIL Knight animated scene" />
-</p>
+Every world runs on a mathematically seamless `8.0s` loop verified pixel-identical (`frame(0.0) == frame(8.0)`) by `blood test`, with Bayer 4x4 ordered pixel-dissolve transitions between scenes.
 
-## Highlights
+| Campfire | Sakura | Dusk |
+| :---: | :---: | :---: |
+| ![Campfire](assets/screenshots/world-campfire.gif) | ![Sakura](assets/screenshots/world-sakura.gif) | ![Dusk](assets/screenshots/world-dusk.gif) |
+| Smoldering cliffside coals & dying sparks | Morning train & drifting sakura petals | Hilltop streetlamp, moths & valley lights |
 
-- **Five HD `640x360` pixel-art worlds:** Integer-scaled (`2x` on `1280x720`, `1x` in Zen mode) with smooth ~260 ms crossfades and pixel-locked subject animations rather than generic weather overlays.
-- **Living, interactive scenes:**
-  - **Knight:** Armor breathing cycle, fire-synced visor and sword glint, boiling multi-tongue campfire, rising smoke and embers, swaying moss, and archway shooting star. Click the fire to stoke sparks.
-  - **Cat:** Sleeping chest breathing, natural blinking and waking golden eyes, ear twitch, tail and ivy sway, pane-clipped rain with sliding droplets, mug steam, and toggling apartment lights. Click the cat to wake it with a purr and floating pixel hearts.
-  - **Night City:** Elevated highway headlight and taillight streams, scanline-scrolling holographic billboards, flying AV spinners, sweeping canyon light, parallax rain, and expanding puddle ripple rings.
-  - **Station:** Warm breathing commuter train windows, rising roof-vent exhaust steam, alternating red railway crossing lights, twinkling valley houses, and 3-depth snowfall warmed beneath the platform lamp.
-  - **Orbit:** Starfield viewport over a ringed gas giant with limb aurora shimmer, scrolling CRT sine waves and equalizer bars, blinking console LEDs, periodic shooting meteor, and steaming coffee mug.
-- **Three timing engines:**
-  - **Flowmodoro (`5:1`):** Count up freely and bank earned break time. Past 35 minutes, Deep Flow unlocks a `1.25x` break multiplier.
-  - **Pomodoro (`50/10`):** Structured countdown blocks with an automatic long break every fourth cycle.
-  - **Chronometer:** Precision stopwatch with Rattrapante split laps and live pace deltas.
-- **6-channel procedural DSP sound mixer:** Mix **Campfire**, **Rain**, **26 Hz Cat Purr**, **Deep Hum**, **40 Hz Gamma Binaural**, and **Mechanical Tick** simultaneously at 48 kHz stereo with zero bundled audio files. Soft-knee `tanh` limiting prevents clipping at any combination.
-- **Study journal & tasks:** Persisted task checklist with focus-note linking, 12-week heatmap, subject breakdown, focus purity score, streak tracking, knight rank XP progression, Markdown copy, and CSV export.
-- **Bilingual (`EN / TR`):** English by default, with a one-click `EN / TR` toggle in the drawer header and `--lang en|tr` CLI flag.
-- **Terminal & Waybar integration:** Interactive Ratatui Braille-dial TUI (`vigil tui`), `vigil status --waybar`, `vigil stats`, and `vigil export`.
+| Midnight | Payphone | Shiro |
+| :---: | :---: | :---: |
+| ![Midnight](assets/screenshots/world-midnight.gif) | ![Payphone](assets/screenshots/world-payphone.gif) | ![Shiro](assets/screenshots/world-shiro.gif) |
+| Peaceful snowfall & utility pole beacon | Rainy booth & in-place wet reflections | Misty mountain keep & gliding flock |
 
-## Worlds
+## Why Blood?
 
-| Knight (`knight`) | Cat (`cat`) |
-| :---: | :---: |
-| ![Knight world](assets/screenshots/world-knight.png) | ![Cat world](assets/screenshots/world-cat.png) |
+VIGIL was rewritten from scratch in **[Blood](https://github.com/anomalyco/blood)** (`anomalyco/blood`), a fast systems programming language with compile-time ownership checks, no garbage collector, no lifetime annotations, and typed effects (`needs` / `fails`):
 
-| Night City (`cyberpunk`) | Station (`station`) |
-| :---: | :---: |
-| ![Night City world](assets/screenshots/world-cyberpunk.png) | ![Station world](assets/screenshots/world-station.png) |
+- **Tiny native binary:** Compiles to a **~383 KB** standalone Linux executable (`blood build -o vigil`).
+- **Fast incremental checks:** `blood check` and `blood test` verify scene looping, timer math, HUD hitboxes, and `std.sys.MemFs`-mocked persistence in milliseconds.
+- **Minimal C11 FFI host:** Only `c/platform_linux.c` talks to `libX11` and `libpulse-simple` via Blood's `extern service Platform` boundary.
 
-<p align="center">
-  <img src="assets/screenshots/world-orbit.png" width="70%" alt="Orbit world" />
-</p>
+## Features
 
-## Drawer, Zen Mode & Braille TUI
+- **Study modes:** `FLOW` (Flowmodoro with 1:5 earned break and Deep Flow state after 25 min), `25/5` Pomodoro, `50/10` Pomodoro, and `STOP` stopwatch.
+- **Zero-bloat pixel UI:** Built-in crisp `5x7` bitmap pixel font, dark obsidian dock with high contrast over both night and bright scenes, hover borders, single-source-of-truth click hitboxes, and auto-hiding chrome during focus.
+- **44.1 kHz ambient mixer (muted by default):** Seamless crossfaded CC0 stems (`campfire`, `rain`, `wind`), warm low-pass **brown noise** for deep study, completion bell chime, and soft wooden UI clicks on a lock-free PulseAudio thread.
+- **Local study log:** Press `J` to view today's focus minutes, completed sessions, and distractions. Preferences persist cleanly to `~/.config/vigil_blood.ini` (always launching muted).
+- **Bilingual interface:** Instant `EN` / `TR` toggle.
 
-| Tasks & 6-Channel Mixer | 12-Week Heatmap & Analytics |
-| :---: | :---: |
-| ![Tasks drawer](assets/screenshots/drawer-tasks.png) | ![Analytics drawer](assets/screenshots/drawer-analytics.png) |
+## Quick Start
 
-| Zen Mode (`640x360`) | Braille TUI |
-| :---: | :---: |
-| ![Zen HUD](assets/screenshots/zen-hud.png) | ![Braille TUI](assets/screenshots/tui-braille.png) |
+### Option 1: Download Prebuilt Binary (Linux x86-64)
 
-## Installation
+Download `vigil-v1.0.0-linux-x86_64.tar.gz` from the [Releases](https://github.com/ilyemir/vigil/releases) page:
 
-### Windows
+```bash
+tar -xzf vigil-v1.0.0-linux-x86_64.tar.gz
+cd vigil-v1.0.0-linux-x86_64
+./vigil
+```
 
-Install Rust via [rustup.rs](https://rustup.rs) (with MSVC Build Tools), then run PowerShell:
+### Option 2: Build from Source with Blood
 
-```powershell
+Requires Linux x86-64 with Clang 16+, `libx11-dev`, and `libpulse-dev`.
+
+```bash
+curl -fsSL https://blood-lang.org/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+
 git clone https://github.com/ilyemir/vigil.git
 cd vigil
-powershell -ExecutionPolicy Bypass -File .\scripts\install-windows.ps1
+blood check
+blood test
+blood build -o vigil
+./vigil
 ```
 
-The script builds `target\release\vigil.exe`, copies it to `%LOCALAPPDATA%\Vigil\vigil.exe`, and shows how to add it to your user `PATH`. You can also build manually with `cargo build --release`.
-
-### Linux
-
-Install system development libraries first:
+### CLI Flags
 
 ```bash
-# Ubuntu / Debian
-sudo apt install libasound2-dev libxkbcommon-dev libfontconfig1-dev libgl1-mesa-dev
-
-# Fedora
-sudo dnf install alsa-lib-devel libxkbcommon-devel fontconfig-devel mesa-libGL-devel
-
-# Arch Linux
-sudo pacman -S alsa-lib libxkbcommon fontconfig mesa
+./vigil                 # launch native X11 window (starts muted)
+./vigil --smoke-test    # run headless self-check
+./vigil --export-gifs   # export 120 raw RGB frames x 6 worlds to /tmp/vigil_blood_frames
+./vigil --hud-preview   # render HUD verification frames to /tmp/
 ```
 
-Then build and run:
+## Controls
 
-```bash
-git clone https://github.com/ilyemir/vigil.git
-cd vigil
-cargo build --release
-./target/release/vigil
+| Key / Action | Effect |
+| :--- | :--- |
+| `Space` or `START/PAUSE` | Start or pause the current study timer |
+| `Tab` or mode badge | Cycle `FLOW`, `25/5`, `50/10`, `STOP` |
+| `1` - `6` or top pills | Switch between the 6 pixel-art worlds |
+| `B` or `BREAK` | Start earned break and ring completion bell |
+| `DONE` | Finish and log the current focus session |
+| `M` or `OFF` / `%` pill | Toggle ambient sound (starts muted by default) |
+| `+` / `-` or scroll wheel | Adjust master volume |
+| `J` or `LOG` | Toggle today's study summary overlay |
+| `D` | Record a distraction |
+| `L` or `EN` / `TR` | Toggle English / Turkish UI |
+| `F` or `F11` | Toggle fullscreen |
+| `Esc` / `Q` | Close overlay or quit |
+
+## Architecture
+
+```text
+vigil/
+├── package.blood          # Blood package manifest and Linux FFI link config
+├── main.blood             # Entry point, event loop, Bayer dissolve, unit tests
+├── theme.blood            # 6 world palettes, labels, and ambient mix presets
+├── canvas.blood           # 640x360 pixel buffer, math/noise, Bayer4, 5x7 pixel font
+├── scenes.blood           # Seamless 8.0s looping animations for all 6 worlds
+├── hud.blood              # Single-source-of-truth HitBox layout & obsidian HUD
+├── timer.blood            # Flowmodoro, Pomodoro 25/5, 50/10, and Stopwatch state
+├── journal.blood          # Persistent INI preferences (tested via std.sys.MemFs)
+├── c/platform_linux.c     # Minimal X11 window host + lock-free PulseAudio mixer
+├── assets/scenes/         # Pre-cleaned 640x360 pixel-art PNG + fast raw RGB buffers
+├── assets/audio/          # 44.1 kHz crossfaded CC0 PCM stems + brown noise
+└── assets/screenshots/    # Live HUD screenshots & 120-frame seamless GIF loops
 ```
 
-### macOS
+## FAQ
 
-Install Xcode Command Line Tools (`xcode-select --install`) and Rust via [rustup.rs](https://rustup.rs), then:
+**Is VIGIL really built with the Blood programming language?**
+Yes. All application logic, pixel rendering, bitmap typography, hit-testing, timer state, animation loops, and tests are written in Blood (`v0.0.28`), with a small C11 shim (`c/platform_linux.c`) for X11 display output and PulseAudio playback.
 
-```bash
-git clone https://github.com/ilyemir/vigil.git
-cd vigil
-cargo build --release
-./target/release/vigil
-```
+**Does sound play automatically when I launch VIGIL?**
+No. VIGIL always launches muted (`OFF`) so it never surprises you in a library or quiet workspace. Click `OFF` or press `M` when you want ambient audio.
 
-## CLI Usage
+**How lightweight is it?**
+The compiled native binary is roughly `383 KB`, loads pre-decoded raw RGB scenes in under a millisecond, paces frames at ~30 FPS, and requires zero Electron, Chromium, or GPU frameworks.
 
-```bash
-vigil                                  # Launch desktop GUI (English default)
-vigil --lang tr                        # Override interface language (en or tr)
-vigil tui                              # Launch Braille-dial terminal UI
-vigil status                           # Print current session status
-vigil status --waybar                  # Single-line JSON for Waybar custom modules
-vigil stats --days 7                   # Terminal bar chart and subject breakdown
-vigil export --format md --out r.md    # Export journal as Markdown
-vigil export --format csv --out r.csv  # Export journal as CSV
-```
+## Credits & License
 
-## Data Paths
-
-| Platform | Journal | Live Status IPC |
-| --- | --- | --- |
-| Windows | `%LOCALAPPDATA%\vigil\journal.json` | `%TEMP%\vigil-live.json` |
-| Linux | `~/.local/share/vigil/journal.json` | `$XDG_RUNTIME_DIR/vigil-live.json` |
-| macOS | `~/Library/Application Support/vigil/journal.json` | `$TMPDIR/vigil-live.json` |
-
-Existing legacy `kadran/journal.json` files are migrated automatically on first launch.
-
-## Keyboard Shortcuts
-
-| Key | Action |
-| --- | --- |
-| `Space` | Start / Pause |
-| `Tab` | Toggle journal, tasks, and sound mixer drawer |
-| `G` | Cycle through all 5 HD worlds |
-| `Click` | Interact with the scene (cat / campfire / meteor) |
-| `L` | Split Rattrapante lap |
-| `B` | Take earned break or return to focus |
-| `D` | Mark distraction |
-| `S` / `Enter` | Save session |
-| `R` | Reset timer |
-| `M` | Cycle ambient sound mix |
-| `1` - `9` | Select subject |
-| `Z` | Toggle Zen compact mode (`640x360`) |
-| `P` | Toggle always-on-top |
-| `F1` / `?` | Open shortcut reference |
-
-## Documentation & Community
-
-- [Changelog](CHANGELOG.md)
-- [Design Direction](DESIGN.md)
-- [Contributing Guide](CONTRIBUTING.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Security Policy](SECURITY.md)
-
-## License
-
-[MIT](LICENSE)
+MIT License — see [LICENSE](LICENSE). Artwork and CC0 audio attributions are listed in [CREDITS.md](CREDITS.md).

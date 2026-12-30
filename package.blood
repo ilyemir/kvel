@@ -1,0 +1,15 @@
+Package {
+    name: "vigil"
+    version: "1.0.0"
+    entry: "vigil.main"
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs, .Env, .Stdio]
+    ffi: .Some { value: Ffi {
+        symbols: ["vigil_*"]
+        linux: Link {
+            c_sources: ["c/platform_linux.c"]
+            libs: ["X11", "pulse-simple", "pulse", "pthread", "m"]
+            ld_flags: ["-pthread"]
+        }
+    } }
+}
