@@ -96,19 +96,21 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     j.sessions_count = 6
     j.streak_days = 4
     j.subject_idx = 1
+    let _ = journal_add_subject(mut j, "BLM2067")
+    j.subject_idx = 5
     let _ = journal_add_task(mut j, "Finish calculus set")
     let _ = journal_add_task(mut j, "Review linked lists")
     let _ = journal_toggle_task(mut j, 1)
     let _ = journal_add_task(mut j, "Read chapter 4 notes")
-    j.history.push(SessionEntry { subj_idx: 0, mode: 0, duration_secs: 2400, purity: 96 })
-    j.history.push(SessionEntry { subj_idx: 1, mode: 2, duration_secs: 3000, purity: 100 })
+    j.history.push(SessionEntry { subj_name: "MATH", subj_color: 0xE08A3C, mode: 0, duration_secs: 2400, purity: 96 })
+    j.history.push(SessionEntry { subj_name: "BLM2067", subj_color: 0xDF5A49, mode: 2, duration_secs: 3000, purity: 100 })
 
     // 1. Idle Campfire: full-bleed unobstructed wallpaper + sleek bottom bar
     let t_idle = new_timer()
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 0.0, false)
-    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
+    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
     write_rgb_file("/tmp/vigil_v11_idle_campfire.rgb", dst)?
 
     // 2. Active Campfire: >99% bright pure wallpaper + tiny bottom sliver
@@ -118,20 +120,20 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 1.0, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
     write_rgb_file("/tmp/vigil_v11_active_campfire.rgb", dst)?
 
     // 3. Active Sakura: bright morning bay + full bottom bar visible on hover
     let b1 = load_scene_rgb(world_scene_path(1))
     render_world_frame(1, b1, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 1.0, true)
-    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", 0.0, 0.14, 0.30, 0.36, false, 0.0, 420, 336)
+    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, 0.0, 420, 336)
     write_rgb_file("/tmp/vigil_v11_active_sakura.rgb", dst)?
 
-    // 4. Campfire + Right-Side Frosted Journal Drawer (Tasks tab)
+    // 4. Campfire + Right-Side Frosted Journal Drawer (custom subjects + Tasks tab)
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere(mut dst, 0.35, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 0, true, "Solve 5 graphs", 0.78, 0.0, 0.16, 0.0, false, 0.0, 480, 164)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 0, false, "", true, "Solve 5 graphs", 0.78, 0.0, 0.16, 0.0, false, 0.0, 560, 104)
     write_rgb_file("/tmp/vigil_v11_journal.rgb", dst)?
 
     std.sys.Stdio.write_out("exported v1.1 HUD previews\n")?
@@ -183,6 +185,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
 
     let journal_open: bool = false
     let journal_tab: u64 = 0
+    let adding_subject: bool = false
+    let subject_draft: str = ""
     let task_typing: bool = false
     let task_draft: str = ""
     let hud_hidden: bool = false
@@ -236,7 +240,23 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 running = false
             } else if etype == 2 {
                 last_input_ms = now_ms
-                if journal_open && journal_tab == 0 && task_typing {
+                if journal_open && adding_subject {
+                    if arg == 27 {
+                        adding_subject = false
+                        subject_draft = ""
+                    } else if arg == 13 {
+                        if journal_add_subject(mut journal, subject_draft) {
+                            save_journal(ppath, journal)
+                            Platform.vigil_audio_click()
+                        }
+                        subject_draft = ""
+                        adding_subject = false
+                    } else if arg == 8 {
+                        subject_draft = pop_last_byte(subject_draft)
+                    } else if arg >= 32 && arg < 127 && arg != 124 && subject_draft.len() < 7 {
+                        subject_draft = append_ascii_byte(subject_draft, arg.to_u8())
+                    }
+                } else if journal_open && journal_tab == 0 && task_typing {
                     if arg == 27 {
                         task_typing = false
                     } else if arg == 13 {
@@ -256,6 +276,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         if journal_open {
                             journal_open = false
                             task_typing = false
+                            adding_subject = false
                         } else if hud_hidden {
                             hud_hidden = false
                         } else {
@@ -292,12 +313,16 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if key == 106 {
                         journal_open = !journal_open
                         hud_hidden = false
-                        if !journal_open { task_typing = false }
+                        if !journal_open {
+                            task_typing = false
+                            adding_subject = false
+                        }
                         Platform.vigil_audio_click()
                     } else if key == 110 {
                         journal_open = true
                         journal_tab = 0
                         task_typing = true
+                        adding_subject = false
                         hud_hidden = false
                         Platform.vigil_audio_click()
                     } else if key == 104 {
@@ -305,6 +330,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         if hud_hidden {
                             journal_open = false
                             task_typing = false
+                            adding_subject = false
                         }
                         Platform.vigil_audio_click()
                     } else if key == 108 {
@@ -350,9 +376,12 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 if hud_hidden {
                     hud_hidden = false
                 } else {
-                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, hud_hidden)
+                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
                     if act != ACT_TASK_INPUT && act != ACT_TASK_ADD {
                         task_typing = false
+                    }
+                    if act != ACT_SUBJ_INPUT && act != ACT_SUBJ_CONFIRM && act != ACT_SUBJ_ADD_TOGGLE {
+                        adding_subject = false
                     }
                     if act >= 1 && act <= WORLD_COUNT {
                         let next_w = act - 1
@@ -398,8 +427,10 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         save_journal(ppath, journal)
                         Platform.vigil_audio_click()
                     } else if act == ACT_SUBJECT_NEXT {
-                        journal.subject_idx = (journal.subject_idx + 1) % SUBJECT_COUNT
-                        save_journal(ppath, journal)
+                        if journal.subjects.len() > 0 {
+                            journal.subject_idx = (journal.subject_idx + 1) % journal.subjects.len()
+                            save_journal(ppath, journal)
+                        }
                         Platform.vigil_audio_click()
                     } else if act == ACT_MUTE {
                         muted = !muted
@@ -435,9 +466,33 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         journal.daily_goal_mins = if g + 30 > 720 { 720 } else { g + 30 }
                         save_journal(ppath, journal)
                         Platform.vigil_audio_click()
-                    } else if act >= ACT_SUBJ_BASE && act < ACT_SUBJ_BASE + SUBJECT_COUNT {
-                        journal.subject_idx = act - ACT_SUBJ_BASE
-                        save_journal(ppath, journal)
+                    } else if act == ACT_SUBJ_ADD_TOGGLE {
+                        adding_subject = !adding_subject
+                        subject_draft = ""
+                        task_typing = false
+                        Platform.vigil_audio_click()
+                    } else if act == ACT_SUBJ_DEL {
+                        if journal_delete_subject(mut journal, journal.subject_idx) {
+                            save_journal(ppath, journal)
+                        }
+                        Platform.vigil_audio_click()
+                    } else if act == ACT_SUBJ_INPUT {
+                        adding_subject = true
+                        task_typing = false
+                        Platform.vigil_audio_click()
+                    } else if act == ACT_SUBJ_CONFIRM {
+                        if journal_add_subject(mut journal, subject_draft) {
+                            save_journal(ppath, journal)
+                        }
+                        subject_draft = ""
+                        adding_subject = false
+                        Platform.vigil_audio_click()
+                    } else if act >= ACT_SUBJ_BASE && act < ACT_SUBJ_BASE + MAX_SUBJECTS {
+                        let s_idx = act - ACT_SUBJ_BASE
+                        if s_idx < journal.subjects.len() {
+                            journal.subject_idx = s_idx
+                            save_journal(ppath, journal)
+                        }
                         Platform.vigil_audio_click()
                     } else if act == ACT_TAB_TASKS {
                         journal_tab = 0
@@ -581,6 +636,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             show_chrome,
             journal_open,
             journal_tab,
+            adding_subject,
+            subject_draft,
             task_typing,
             task_draft,
             mix_c,
@@ -619,9 +676,9 @@ test "timer modes and formatting" {
     assert t.completed_sessions == 1
 }
 
-test "journal roundtrip in MemFs with tasks, sessions, rank, and muted default" {
+test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank" {
     let d = default_journal()
-    assert d.muted
+    assert d.subjects.len() == 5
     assert d.daily_goal_mins == 180
     assert knight_level(0) == 1
     assert knight_level(15 * 3600) == 3
@@ -633,7 +690,11 @@ test "journal roundtrip in MemFs with tasks, sessions, rank, and muted default" 
         j.is_tr = true
         j.volume_pct = 72
         j.daily_goal_mins = 210
-        j.subject_idx = 2
+        assert journal_add_subject(mut j, "BLM2067")
+        assert j.subjects.len() == 6
+        assert active_subject_name(j) == "BLM2067"
+        assert journal_delete_subject(mut j, 0)
+        assert j.subjects.len() == 5
         let _ = journal_add_task(mut j, "Finish chapter 4")
         let _ = journal_add_task(mut j, "Graph algorithms")
         let _ = journal_toggle_task(mut j, 0)
@@ -645,9 +706,9 @@ test "journal roundtrip in MemFs with tasks, sessions, rank, and muted default" 
         assert loaded.mode == 2
         assert loaded.is_tr
         assert loaded.volume_pct == 72
-        assert loaded.muted
         assert loaded.daily_goal_mins == 210
-        assert loaded.subject_idx == 2
+        assert loaded.subjects.len() == 5
+        assert active_subject_name(loaded) == "BLM2067"
         assert loaded.today_focus_secs == 1800
         assert loaded.total_focus_secs == 1800
         assert loaded.sessions_count == 1
@@ -656,39 +717,55 @@ test "journal roundtrip in MemFs with tasks, sessions, rank, and muted default" 
         assert loaded.tasks[0].done
         assert loaded.tasks[0].title == "Finish chapter 4"
         assert loaded.history.len() == 1
+        assert loaded.history[0].subj_name == "BLM2067"
         assert loaded.history[0].purity == 92
     }
+
+    // Cannot delete the last remaining subject
+    let solo = default_journal()
+    for _ in 0..10 {
+        let _ = journal_delete_subject(mut solo, 0)
+    }
+    assert solo.subjects.len() == 1
 }
 
 test "hud hitboxes match bottom bar and journal drawer tabs" {
     let t = new_timer()
     let j = default_journal()
+    let _ = journal_add_subject(mut j, "BLM2067")
     let _ = journal_add_task(mut j, "Sample task")
 
     // Normal full-bleed bottom bar mode
-    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false)
+    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false)
     assert boxes_normal.len() == 16
     for i in 0..boxes_normal.len() {
         let b = boxes_normal[i]
         let cx = b.x + b.w / 2
         let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false) == b.action
+        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false, false) == b.action
     }
 
-    // Journal open: Tasks tab (0), Sessions tab (1), Mixer tab (2)
+    // Journal open across tabs and with inline subject creator open
     for tab in 0..3u64 {
-        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false)
-        assert boxes_j.len() > 24
+        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false)
+        assert boxes_j.len() > 26
         for i in 0..boxes_j.len() {
             let b = boxes_j[i]
             let cx = b.x + b.w / 2
             let cy = b.y + b.h / 2
-            assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, tab, false) == b.action
+            assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, tab, false, false) == b.action
         }
+    }
+    let boxes_add = build_hud_boxes(t, j, 55, true, false, 1.0, true, 0, true, false)
+    for i in 0..boxes_add.len() {
+        let b = boxes_add[i]
+        let cx = b.x + b.w / 2
+        let cy = b.y + b.h / 2
+        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, 0, true, false) == b.action
     }
 
     // Pure wallpaper hidden mode has zero hitboxes
-    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, true)
+    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true)
     assert boxes_hid.len() == 0
 }
 

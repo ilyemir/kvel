@@ -1,6 +1,11 @@
 namespace vigil
 
-pub const SUBJECT_COUNT: u64 = 5
+pub const MAX_SUBJECTS: u64 = 8
+
+pub struct Subject {
+    pub name: str
+    pub color: u32
+}
 
 pub struct StudyTask {
     pub title: str
@@ -8,7 +13,8 @@ pub struct StudyTask {
 }
 
 pub struct SessionEntry {
-    pub subj_idx: u64
+    pub subj_name: str
+    pub subj_color: u32
     pub mode: u64
     pub duration_secs: u64
     pub purity: u64
@@ -28,32 +34,45 @@ pub struct JournalData {
     pub distractions: u64
     pub streak_days: u64
     pub last_day_ymd: u64
+    pub subjects: Vec<Subject>
     pub tasks: Vec<StudyTask>
     pub history: Vec<SessionEntry>
 }
 
-pub fn subject_name(idx: u64, is_tr: bool) -> str {
-    let i = idx % SUBJECT_COUNT
-    if i == 0 {
-        if is_tr { "MAT" } else { "MATH" }
-    } else if i == 1 {
-        "ALGO"
-    } else if i == 2 {
-        if is_tr { "FIZ" } else { "PHYS" }
-    } else if i == 3 {
-        if is_tr { "OKU" } else { "READ" }
-    } else {
-        if is_tr { "SORU" } else { "SETS" }
-    }
-}
-
-pub fn subject_color(idx: u64) -> u32 {
-    let i = idx % SUBJECT_COUNT
+pub fn palette_color(idx: u64) -> u32 {
+    let i = idx % 6
     if i == 0 { 0xE08A3C }
     else if i == 1 { 0x8EC07C }
     else if i == 2 { 0x7DAEA3 }
     else if i == 3 { 0xD3869B }
-    else { 0xE78A4E }
+    else if i == 4 { 0xE78A4E }
+    else { 0xDF5A49 }
+}
+
+pub fn default_subjects() -> Vec<Subject> {
+    let s = Vec.with_capacity<Subject>(MAX_SUBJECTS)
+    s.push(Subject { name: "MATH", color: 0xE08A3C })
+    s.push(Subject { name: "ALGO", color: 0x8EC07C })
+    s.push(Subject { name: "PHYS", color: 0x7DAEA3 })
+    s.push(Subject { name: "READ", color: 0xD3869B })
+    s.push(Subject { name: "SETS", color: 0xE78A4E })
+    s
+}
+
+pub fn active_subject_name(j: JournalData) -> str {
+    if j.subjects.len() == 0 {
+        return "STUDY"
+    }
+    let idx = j.subject_idx % j.subjects.len()
+    j.subjects[idx].name.clone()
+}
+
+pub fn active_subject_color(j: JournalData) -> u32 {
+    if j.subjects.len() == 0 {
+        return 0xE08A3C
+    }
+    let idx = j.subject_idx % j.subjects.len()
+    j.subjects[idx].color
 }
 
 pub fn knight_level(total_secs: u64) -> u64 {
@@ -146,6 +165,7 @@ pub fn default_journal() -> JournalData {
         distractions: 0,
         streak_days: 0,
         last_day_ymd: 0,
+        subjects: default_subjects(),
         tasks: Vec.with_capacity<StudyTask>(8),
         history: Vec.with_capacity<SessionEntry>(16),
     }
@@ -164,13 +184,56 @@ pub fn sanitize_title(raw: str) -> str {
     out.to_str() catch { _ => "" }
 }
 
+pub fn sanitize_subject_name(raw: str) -> str {
+    let trimmed = raw.trim()
+    let out = std.bytes.Bytes.with_capacity(8)
+    let limit = if trimmed.len() > 7 { 7 } else { trimmed.len() }
+    for i in 0..limit {
+        let ch = trimmed.byte(i)
+        if ch >= 32 && ch < 127 && ch != 124 {
+            out.push_byte(ch)
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+pub fn journal_add_subject(mut j: JournalData, raw_name: str) -> bool {
+    let clean = sanitize_subject_name(raw_name)
+    if clean.len() == 0 {
+        return false
+    }
+    if j.subjects.len() >= MAX_SUBJECTS {
+        return false
+    }
+    let col = palette_color(j.subjects.len())
+    j.subjects.push(Subject { name: clean, color: col })
+    j.subject_idx = j.subjects.len() - 1
+    true
+}
+
+pub fn journal_delete_subject(mut j: JournalData, idx: u64) -> bool {
+    if j.subjects.len() <= 1 || idx >= j.subjects.len() {
+        return false
+    }
+    let kept = Vec.with_capacity<Subject>(j.subjects.len())
+    for i in 0..j.subjects.len() {
+        if i != idx {
+            kept.push(Subject { name: j.subjects[i].name.clone(), color: j.subjects[i].color })
+        }
+    }
+    j.subjects = kept
+    if j.subject_idx >= j.subjects.len() {
+        j.subject_idx = j.subjects.len() - 1
+    }
+    true
+}
+
 pub fn journal_rollover_day(mut j: JournalData, today_ymd: u64) {
     if today_ymd == 0 || j.last_day_ymd == today_ymd {
         return
     }
     if j.last_day_ymd > 0 {
         let gap = if today_ymd > j.last_day_ymd { today_ymd - j.last_day_ymd } else { 0 }
-        // Rough consecutive-day check (same month diff 1, or month boundary diff <= 70).
         if gap > 70 {
             j.streak_days = 0
         }
@@ -192,20 +255,21 @@ pub fn journal_record_session(mut j: JournalData, mode: u64, duration_secs: u64,
         j.streak_days += 1
     }
     let entry = SessionEntry {
-        subj_idx: j.subject_idx % SUBJECT_COUNT,
+        subj_name: active_subject_name(j),
+        subj_color: active_subject_color(j),
         mode: mode % 4,
         duration_secs: duration_secs,
         purity: session_purity(duration_secs, session_distractions),
     }
-    j.history.push(entry)
-    // Keep latest 30 entries.
+    j.history.push(move entry)
     if j.history.len() > 30 {
         let kept = Vec.with_capacity<SessionEntry>(30)
         let start = j.history.len() - 30
         for i in start..j.history.len() {
             let e = j.history[i]
             kept.push(SessionEntry {
-                subj_idx: e.subj_idx,
+                subj_name: e.subj_name.clone(),
+                subj_color: e.subj_color,
                 mode: e.mode,
                 duration_secs: e.duration_secs,
                 purity: e.purity,
@@ -272,19 +336,33 @@ pub fn serialize_journal(j: JournalData) -> str {
     let m: u64 = if j.muted { 1 } else { 0 }
     let tr: u64 = if j.is_tr { 1 } else { 0 }
     let out = "world=${j.world}\nmode=${j.mode}\ntr=$tr\nvol=${j.volume_pct}\nmuted=$m\ngoal=${j.daily_goal_mins}\nsubj=${j.subject_idx}\nfocus=${j.today_focus_secs}\ntotal=${j.total_focus_secs}\nsessions=${j.sessions_count}\ndistractions=${j.distractions}\nstreak=${j.streak_days}\nday=${j.last_day_ymd}\n"
+    for i in 0..j.subjects.len() {
+        let s = j.subjects[i]
+        out.push("subj_def=${s.name}|${s.color}\n")
+    }
     for i in 0..j.tasks.len() {
         let d: u64 = if j.tasks[i].done { 1 } else { 0 }
         out.push("task=$d|${j.tasks[i].title}\n")
     }
     for i in 0..j.history.len() {
         let s = j.history[i]
-        out.push("sess=${s.subj_idx}|${s.mode}|${s.duration_secs}|${s.purity}\n")
+        out.push("sess=${s.subj_name}|${s.subj_color}|${s.mode}|${s.duration_secs}|${s.purity}\n")
     }
     out
 }
 
+fn legacy_subject_name(idx: u64) -> str {
+    let i = idx % 5
+    if i == 0 { "MATH" }
+    else if i == 1 { "ALGO" }
+    else if i == 2 { "PHYS" }
+    else if i == 3 { "READ" }
+    else { "SETS" }
+}
+
 pub fn parse_journal(text: str) -> JournalData {
     let j = default_journal()
+    let custom_subjects = Vec.with_capacity<Subject>(MAX_SUBJECTS)
     let has_total = false
     let lines = text.lines()
     for i in 0..lines.len() {
@@ -304,7 +382,7 @@ pub fn parse_journal(text: str) -> JournalData {
             let g = std.num.parse_u64(line.replace("goal=", "")) ?? 180
             j.daily_goal_mins = if g < 30 { 30 } else if g > 720 { 720 } else { g }
         } else if line.starts_with("subj=") {
-            j.subject_idx = (std.num.parse_u64(line.replace("subj=", "")) ?? 0) % SUBJECT_COUNT
+            j.subject_idx = std.num.parse_u64(line.replace("subj=", "")) ?? 0
         } else if line.starts_with("focus=") {
             j.today_focus_secs = std.num.parse_u64(line.replace("focus=", "")) ?? 0
         } else if line.starts_with("total=") {
@@ -318,6 +396,16 @@ pub fn parse_journal(text: str) -> JournalData {
             j.streak_days = std.num.parse_u64(line.replace("streak=", "")) ?? 0
         } else if line.starts_with("day=") {
             j.last_day_ymd = std.num.parse_u64(line.replace("day=", "")) ?? 0
+        } else if line.starts_with("subj_def=") {
+            let body = line.replace("subj_def=", "")
+            let parts = body.split("|")
+            if parts.len() >= 2 && custom_subjects.len() < MAX_SUBJECTS {
+                let cname = sanitize_subject_name(parts[0])
+                if cname.len() > 0 {
+                    let ccol = (std.num.parse_u64(parts[1]) ?? palette_color(custom_subjects.len()).to_u64()).to_u32()
+                    custom_subjects.push(Subject { name: cname, color: ccol })
+                }
+            }
         } else if line.starts_with("task=") {
             let body = line.replace("task=", "")
             let parts = body.split("|")
@@ -331,19 +419,39 @@ pub fn parse_journal(text: str) -> JournalData {
         } else if line.starts_with("sess=") {
             let body = line.replace("sess=", "")
             let parts = body.split("|")
-            if parts.len() >= 4 && j.history.len() < 30 {
-                let s_idx = (std.num.parse_u64(parts[0]) ?? 0) % SUBJECT_COUNT
+            if parts.len() >= 5 && j.history.len() < 30 {
+                let s_name = sanitize_subject_name(parts[0])
+                let s_col = (std.num.parse_u64(parts[1]) ?? 0xE08A3C).to_u32()
+                let s_mode = (std.num.parse_u64(parts[2]) ?? 0) % 4
+                let s_secs = std.num.parse_u64(parts[3]) ?? 0
+                let s_pur = std.num.parse_u64(parts[4]) ?? 100
+                j.history.push(SessionEntry {
+                    subj_name: if s_name.len() > 0 { s_name } else { "STUDY" },
+                    subj_color: s_col,
+                    mode: s_mode,
+                    duration_secs: s_secs,
+                    purity: if s_pur > 100 { 100 } else { s_pur },
+                })
+            } else if parts.len() == 4 && j.history.len() < 30 {
+                let s_idx = std.num.parse_u64(parts[0]) ?? 0
                 let s_mode = (std.num.parse_u64(parts[1]) ?? 0) % 4
                 let s_secs = std.num.parse_u64(parts[2]) ?? 0
                 let s_pur = std.num.parse_u64(parts[3]) ?? 100
                 j.history.push(SessionEntry {
-                    subj_idx: s_idx,
+                    subj_name: legacy_subject_name(s_idx),
+                    subj_color: palette_color(s_idx),
                     mode: s_mode,
                     duration_secs: s_secs,
                     purity: if s_pur > 100 { 100 } else { s_pur },
                 })
             }
         }
+    }
+    if custom_subjects.len() > 0 {
+        j.subjects = custom_subjects
+    }
+    if j.subject_idx >= j.subjects.len() {
+        j.subject_idx = 0
     }
     if !has_total {
         j.total_focus_secs = j.today_focus_secs

@@ -4,7 +4,8 @@ namespace vigil
 // 1..=6  -> select world (action - 1)
 // 10..19 -> core bar & top chrome actions
 // 20..21 -> daily goal -/+
-// 30..34 -> subject chips (action - 30)
+// 22..25 -> subject add/delete inline controls
+// 30..37 -> subject chips (action - 30)
 // 40..42 -> journal tabs (Tasks, Sessions, Mixer)
 // 45..47 -> task input, add, clear completed
 // 50..56 -> toggle task (action - 50)
@@ -25,6 +26,11 @@ pub const ACT_SUBJECT_NEXT: u64 = 19
 
 pub const ACT_GOAL_DOWN: u64 = 20
 pub const ACT_GOAL_UP: u64 = 21
+
+pub const ACT_SUBJ_ADD_TOGGLE: u64 = 22
+pub const ACT_SUBJ_DEL: u64 = 23
+pub const ACT_SUBJ_INPUT: u64 = 24
+pub const ACT_SUBJ_CONFIRM: u64 = 25
 
 pub const ACT_SUBJ_BASE: u64 = 30
 
@@ -103,6 +109,10 @@ fn ch_label(idx: u64, is_tr: bool) -> str {
     }
 }
 
+fn subjects_extra_h(journal: JournalData, adding_subject: bool) -> i64 {
+    if adding_subject || journal.subjects.len() > 4 { 19 } else { 0 }
+}
+
 pub fn build_hud_boxes(
     timer: TimerState,
     journal: JournalData,
@@ -112,16 +122,16 @@ pub fn build_hud_boxes(
     show_chrome: f64,
     journal_open: bool,
     journal_tab: u64,
+    adding_subject: bool,
     hud_hidden: bool,
 ) -> Vec<HitBox> {
-    let boxes = Vec.with_capacity<HitBox>(40)
+    let boxes = Vec.with_capacity<HitBox>(48)
     if hud_hidden {
         return boxes
     }
 
     let top_visible = show_chrome > 0.05 || journal_open
     if top_visible {
-        // Floating top-left world names
         let x: i64 = 16
         for i in 0..WORLD_COUNT {
             let lbl = world_label(i, is_tr)
@@ -130,7 +140,6 @@ pub fn build_hud_boxes(
             x += bw + 4
         }
 
-        // Floating top-right strip: -  OFF/55%  +   JOURNAL   EN
         let rx: i64 = SCENE_W.to_i64() - 16
         let lang_lbl = if is_tr { "TR" } else { "EN" }
         let lw = text_width(lang_lbl, 1) + 8
@@ -160,7 +169,7 @@ pub fn build_hud_boxes(
         boxes.push(HitBox { x: rx, y: 8, w: mw, h: 17, action: ACT_VOL_DOWN, label: "-" })
     }
 
-    // Bottom floating frosted bar (never in the center of the wallpaper!)
+    // Bottom floating frosted bar (never in the center of the wallpaper)
     let br = hud_bar_rect(timer, show_chrome, journal_open)
     if !br.slim {
         let mode_lbl = if timer.phase == 2 {
@@ -174,8 +183,8 @@ pub fn build_hud_boxes(
         }
         boxes.push(HitBox { x: br.x + 6, y: br.y + 4, w: 38, h: 20, action: ACT_MODE, label: mode_lbl })
 
-        let subj_lbl = subject_name(journal.subject_idx, is_tr)
-        boxes.push(HitBox { x: br.x + 50, y: br.y + 4, w: 46, h: 20, action: ACT_SUBJECT_NEXT, label: subj_lbl })
+        let subj_lbl = active_subject_name(journal)
+        boxes.push(HitBox { x: br.x + 50, y: br.y + 4, w: 58, h: 20, action: ACT_SUBJECT_NEXT, label: subj_lbl })
 
         let play_lbl = if timer.running {
             if is_tr { "DURDUR" } else { "PAUSE" }
@@ -198,20 +207,44 @@ pub fn build_hud_boxes(
 
     // Right-side frosted Journal Drawer controls
     if journal_open {
-        // Close X button
         boxes.push(HitBox { x: 608, y: 36, w: 16, h: 14, action: ACT_JOURNAL, label: "X" })
-
-        // Daily goal - / + buttons
         boxes.push(HitBox { x: 590, y: 74, w: 14, h: 13, action: ACT_GOAL_DOWN, label: "-" })
         boxes.push(HitBox { x: 608, y: 74, w: 14, h: 13, action: ACT_GOAL_UP, label: "+" })
 
-        // 5 Subject chips in one clean row (43px * 5 + 3px * 4 = 227px)
-        for s in 0..SUBJECT_COUNT {
-            let sx = DRAWER_IX + s.to_i64() * 46
-            boxes.push(HitBox { x: sx, y: 112, w: 43, h: 15, action: ACT_SUBJ_BASE + s, label: subject_name(s, is_tr) })
+        // Subjects header quick controls: + ADD / DEL
+        let add_subj_lbl = if adding_subject {
+            if is_tr { "VAZGEC" } else { "CANCEL" }
+        } else {
+            if is_tr { "+ EKLE" } else { "+ ADD" }
+        }
+        boxes.push(HitBox { x: 544, y: 98, w: 44, h: 13, action: ACT_SUBJ_ADD_TOGGLE, label: add_subj_lbl })
+        let del_subj_lbl = if is_tr { "SIL" } else { "DEL" }
+        boxes.push(HitBox { x: 592, y: 98, w: 30, h: 13, action: ACT_SUBJ_DEL, label: del_subj_lbl })
+
+        // Row 1 of subject chips (up to 4 chips, 54px wide, 4px gap = 228px)
+        let n_subj = journal.subjects.len()
+        let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
+        for s in 0..r1_n {
+            let sx = DRAWER_IX + s.to_i64() * 58
+            boxes.push(HitBox { x: sx, y: 114, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
         }
 
-        // 3 Drawer tabs
+        if adding_subject {
+            boxes.push(HitBox { x: DRAWER_IX, y: 133, w: 180, h: 16, action: ACT_SUBJ_INPUT, label: "" })
+            boxes.push(HitBox { x: DRAWER_IX + 184, y: 133, w: 44, h: 16, action: ACT_SUBJ_CONFIRM, label: "OK" })
+        } else if n_subj > 4 {
+            let r2_n: u64 = if n_subj > MAX_SUBJECTS { MAX_SUBJECTS } else { n_subj }
+            for s in 4..r2_n {
+                let col = (s - 4).to_i64()
+                let sx = DRAWER_IX + col * 58
+                boxes.push(HitBox { x: sx, y: 133, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
+            }
+        }
+
+        let extra = subjects_extra_h(journal, adding_subject)
+        let tab_y = 136 + extra
+        let body_y = 156 + extra
+
         let t0_lbl = if is_tr { "GOREVLER" } else { "TASKS" }
         let t1_lbl = if is_tr { "OTURUMLAR" } else { "SESSIONS" }
         let t2_lbl = if is_tr { "MIKSER" } else { "MIXER" }
@@ -219,40 +252,43 @@ pub fn build_hud_boxes(
         let tw1 = text_width(t1_lbl, 1) + 6
         let tw2 = text_width(t2_lbl, 1) + 6
         let tx = DRAWER_IX
-        boxes.push(HitBox { x: tx, y: 135, w: tw0, h: 15, action: ACT_TAB_TASKS, label: t0_lbl })
+        boxes.push(HitBox { x: tx, y: tab_y, w: tw0, h: 15, action: ACT_TAB_TASKS, label: t0_lbl })
         tx += tw0 + 8
-        boxes.push(HitBox { x: tx, y: 135, w: tw1, h: 15, action: ACT_TAB_SESSIONS, label: t1_lbl })
+        boxes.push(HitBox { x: tx, y: tab_y, w: tw1, h: 15, action: ACT_TAB_SESSIONS, label: t1_lbl })
         tx += tw1 + 8
-        boxes.push(HitBox { x: tx, y: 135, w: tw2, h: 15, action: ACT_TAB_MIXER, label: t2_lbl })
+        boxes.push(HitBox { x: tx, y: tab_y, w: tw2, h: 15, action: ACT_TAB_MIXER, label: t2_lbl })
 
         if journal_tab == 0 {
-            boxes.push(HitBox { x: DRAWER_IX, y: 155, w: 180, h: 18, action: ACT_TASK_INPUT, label: "" })
+            boxes.push(HitBox { x: DRAWER_IX, y: body_y, w: 180, h: 18, action: ACT_TASK_INPUT, label: "" })
             let add_lbl = if is_tr { "EKLE" } else { "ADD" }
-            boxes.push(HitBox { x: DRAWER_IX + 184, y: 155, w: 44, h: 18, action: ACT_TASK_ADD, label: add_lbl })
+            boxes.push(HitBox { x: DRAWER_IX + 184, y: body_y, w: 44, h: 18, action: ACT_TASK_ADD, label: add_lbl })
 
-            let max_show: u64 = if journal.tasks.len() > 7 { 7 } else { journal.tasks.len() }
+            let cap: u64 = if extra > 0 { 6 } else { 7 }
+            let max_show: u64 = if journal.tasks.len() > cap { cap } else { journal.tasks.len() }
             for i in 0..max_show {
-                let ry = 179 + i.to_i64() * 20
+                let ry = body_y + 23 + i.to_i64() * 20
                 boxes.push(HitBox { x: DRAWER_IX, y: ry, w: 196, h: 16, action: ACT_TASK_TOGGLE_BASE + i, label: "" })
                 boxes.push(HitBox { x: 606, y: ry + 1, w: 16, h: 14, action: ACT_TASK_DEL_BASE + i, label: "X" })
             }
             if journal_has_done_tasks(journal) {
                 let clr_lbl = if is_tr { "TEMIZLE" } else { "CLEAR DONE" }
                 let cw = text_width(clr_lbl, 1) + 10
-                boxes.push(HitBox { x: DRAWER_IX, y: 327, w: cw, h: 15, action: ACT_TASK_CLEAR, label: clr_lbl })
+                boxes.push(HitBox { x: DRAWER_IX, y: 329, w: cw, h: 15, action: ACT_TASK_CLEAR, label: clr_lbl })
             }
         } else if journal_tab == 2 {
             let preset_lbl = if is_tr { "DUNYA" } else { "WORLD" }
-            boxes.push(HitBox { x: 540, y: 155, w: 42, h: 14, action: ACT_MIX_PRESET, label: preset_lbl })
+            boxes.push(HitBox { x: 540, y: body_y, w: 42, h: 14, action: ACT_MIX_PRESET, label: preset_lbl })
             let mute_lbl = if muted {
                 if is_tr { "KAPALI" } else { "OFF" }
             } else {
                 if is_tr { "ACIK" } else { "ON" }
             }
-            boxes.push(HitBox { x: 586, y: 155, w: 36, h: 14, action: ACT_MUTE, label: mute_lbl })
+            boxes.push(HitBox { x: 586, y: body_y, w: 36, h: 14, action: ACT_MUTE, label: mute_lbl })
 
+            let ch_step: i64 = if extra > 0 { 25 } else { 28 }
+            let ch_y0 = body_y + 21
             for c in 0..4u64 {
-                let ry = 180 + c.to_i64() * 28
+                let ry = ch_y0 + c.to_i64() * ch_step
                 boxes.push(HitBox { x: 486, y: ry, w: 14, h: 14, action: ACT_CH_DOWN_BASE + c, label: "-" })
                 boxes.push(HitBox { x: 606, y: ry, w: 14, h: 14, action: ACT_CH_UP_BASE + c, label: "+" })
             }
@@ -272,9 +308,10 @@ pub fn hit_test_hud(
     show_chrome: f64,
     journal_open: bool,
     journal_tab: u64,
+    adding_subject: bool,
     hud_hidden: bool,
 ) -> u64 {
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, hud_hidden)
+    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
     for i in 0..boxes.len() {
         if inside(boxes[i], mx, my) {
             return boxes[i].action
@@ -291,6 +328,23 @@ fn draw_progress_bar(mut buf: Vec<u32>, x: i64, y: i64, w: i64, h: i64, pct: f64
     }
 }
 
+fn draw_subject_chip(
+    mut buf: Vec<u32>,
+    sx: i64,
+    sy: i64,
+    subj: Subject,
+    sel: bool,
+    hover: bool,
+    fg: u32,
+    dim: u32,
+) {
+    let scol = subj.color
+    fill_rect(mut buf, sx, sy, 54, 15, if sel { scol } else { 0xFFFFFF }, if sel { 0.24 } else if hover { 0.16 } else { 0.07 })
+    draw_border(mut buf, sx, sy, 54, 15, if sel { scol } else { 0xFFFFFF }, if sel { 0.85 } else { 0.14 })
+    fill_rect(mut buf, sx + 3, sy + 6, 3, 3, scol, 0.98)
+    draw_text(mut buf, sx + 9, sy + 4, subj.name, 1, if sel || hover { fg } else { dim }, 0.96, false)
+}
+
 pub fn draw_hud(
     mut buf: Vec<u32>,
     world_idx: u64,
@@ -302,6 +356,8 @@ pub fn draw_hud(
     show_chrome: f64,
     journal_open: bool,
     journal_tab: u64,
+    adding_subject: bool,
+    subject_draft: str,
     task_typing: bool,
     task_draft: str,
     mix_c: f32,
@@ -327,7 +383,7 @@ pub fn draw_hud(
     let rim_a = if w.light_sky { 0.24 } else { 0.16 }
     let top_a = if journal_open { 1.0 } else { show_chrome }
 
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, hud_hidden)
+    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
 
     // 1. Floating frosted top-left worlds & top-right utility strip
     if top_a > 0.05 {
@@ -392,14 +448,13 @@ pub fn draw_hud(
         draw_text(mut buf, tx, 39, cap, 1, fg, 0.94 * toast_alpha, false)
     }
 
-    // 3. Razor-thin bottom floating bar OR ultra-slim focus sliver (>99% unobstructed wallpaper!)
+    // 3. Razor-thin bottom floating bar OR ultra-slim focus sliver
     let br = hud_bar_rect(timer, show_chrome, journal_open)
     let bar_alpha = if w.light_sky { 0.58 } else { 0.44 }
     frosted_panel(mut buf, br.x, br.y, br.w, br.h, glass_tint, bar_alpha, 5, rim_a + 0.05)
 
     let clock = timer_display_text(timer)
     if br.slim {
-        // Ultra-slim sliver: tiny live dot + mode + scale-2 clock + 1px bottom progress bar
         fill_rect(mut buf, br.x + 7, br.y + 9, 3, 3, accent, 0.98)
         let m_lbl = if timer.phase == 2 {
             if is_tr { "MOLA" } else { "BRK" }
@@ -411,23 +466,19 @@ pub fn draw_hud(
         draw_text(mut buf, br.x + br.w - 8 - cw, br.y + 4, clock, 2, fg, 0.98, true)
         draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
     } else {
-        // Full compact bottom bar: Mode | Subject   Clock   START BREAK DONE
         fill_rect(mut buf, br.x + 46, br.y + 7, 1, 14, 0xFFFFFF, 0.14)
-        let subj_col = subject_color(journal.subject_idx)
-        fill_rect(mut buf, br.x + 54, br.y + 12, 4, 4, subj_col, 0.98)
+        let subj_col = active_subject_color(journal)
+        fill_rect(mut buf, br.x + 53, br.y + 12, 4, 4, subj_col, 0.98)
 
-        // Centered scale-2 clock
         let cw = text_width(clock, 2)
-        let cx = br.x + 160 - cw / 2
+        let cx = br.x + 170 - cw / 2
         if timer.running {
             fill_rect(mut buf, cx - 7, br.y + 12, 3, 3, accent, 0.98)
         }
         draw_text(mut buf, cx, br.y + 6, clock, 2, fg, 0.98, true)
 
-        // Bottom hairline progress track
         draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
 
-        // Clickable bottom bar controls
         for i in 0..boxes.len() {
             let b = boxes[i]
             if b.action == ACT_MODE {
@@ -437,7 +488,7 @@ pub fn draw_hud(
                 draw_text(mut buf, tx, b.y + 6, b.label, 1, if is_hover { fg } else { accent }, 0.96, false)
             } else if b.action == ACT_SUBJECT_NEXT {
                 let is_hover = inside(b, hover_x, hover_y)
-                draw_text(mut buf, b.x + 12, b.y + 6, b.label, 1, if is_hover { fg } else { dim }, 0.95, false)
+                draw_text(mut buf, b.x + 11, b.y + 6, b.label, 1, if is_hover { fg } else { dim }, 0.95, false)
             } else if b.action == ACT_START || b.action == ACT_BREAK || b.action == ACT_DONE {
                 let is_hover = inside(b, hover_x, hover_y)
                 let is_primary = b.action == ACT_START
@@ -453,7 +504,7 @@ pub fn draw_hud(
         }
     }
 
-    // 4. Right-Side Frosted Journal Drawer (restored from original VIGIL!)
+    // 4. Right-Side Frosted Journal Drawer
     if journal_open {
         frosted_panel(mut buf, DRAWER_X, DRAWER_Y, DRAWER_W, DRAWER_H, glass_tint, 0.64, 6, 0.24)
 
@@ -465,11 +516,9 @@ pub fn draw_hud(
         let rank_hdr = if is_tr { "SV.$lv ${knight_title(lv, true)}" } else { "LV.$lv ${knight_title(lv, false)}" }
         draw_text(mut buf, DRAWER_IX, 40, rank_hdr, 1, w.accent_alt, 0.98, false)
 
-        // Close X
         let x_hover = hover_x >= 608 && hover_x < 624 && hover_y >= 36 && hover_y < 50
         draw_text(mut buf, 613, 40, "X", 1, if x_hover { fg } else { dim }, 0.95, false)
 
-        // Streak & Purity + XP hours
         let purity = avg_session_purity(journal)
         let sp_line = if is_tr {
             "SERI: ${journal.streak_days}G  SAFLIK: %$purity"
@@ -485,7 +534,6 @@ pub fn draw_hud(
 
         fill_rect(mut buf, DRAWER_IX, 70, DRAWER_IW, 1, 0xFFFFFF, 0.12)
 
-        // Daily Goal row
         let today_lbl = format_duration_short(today_secs, is_tr)
         let goal_lbl = format_duration_short(goal_secs, is_tr)
         let g_line = if is_tr { "BUGUN: $today_lbl / $goal_lbl" } else { "TODAY: $today_lbl / $goal_lbl" }
@@ -499,24 +547,64 @@ pub fn draw_hud(
         let goal_pct = if goal_secs > 0 { today_secs.to_f64() / goal_secs.to_f64() } else { 0.0 }
         draw_progress_bar(mut buf, DRAWER_IX, 90, DRAWER_IW, 3, goal_pct, accent)
 
-        fill_rect(mut buf, DRAWER_IX, 97, DRAWER_IW, 1, 0xFFFFFF, 0.12)
+        fill_rect(mut buf, DRAWER_IX, 95, DRAWER_IW, 1, 0xFFFFFF, 0.12)
 
-        // Subjects row (5 color-coded chips)
-        draw_text(mut buf, DRAWER_IX, 102, if is_tr { "DERSLER" } else { "SUBJECTS" }, 1, dim, 0.90, false)
-        for s in 0..SUBJECT_COUNT {
-            let sx = DRAWER_IX + s.to_i64() * 46
-            let sel = s == journal.subject_idx % SUBJECT_COUNT
-            let s_hover = hover_x >= sx && hover_x < sx + 43 && hover_y >= 112 && hover_y < 127
-            let scol = subject_color(s)
-            fill_rect(mut buf, sx, 112, 43, 15, if sel { scol } else { 0xFFFFFF }, if sel { 0.24 } else if s_hover { 0.16 } else { 0.07 })
-            draw_border(mut buf, sx, 112, 43, 15, if sel { scol } else { 0xFFFFFF }, if sel { 0.85 } else { 0.14 })
-            fill_rect(mut buf, sx + 4, 118, 3, 3, scol, 0.98)
-            draw_text(mut buf, sx + 10, 116, subject_name(s, is_tr), 1, if sel || s_hover { fg } else { dim }, 0.96, false)
+        // Subjects header with 1-click + ADD and DEL buttons
+        draw_text(mut buf, DRAWER_IX, 101, if is_tr { "DERSLER" } else { "SUBJECTS" }, 1, dim, 0.90, false)
+        let add_s_lbl = if adding_subject {
+            if is_tr { "VAZGEC" } else { "CANCEL" }
+        } else {
+            if is_tr { "+ EKLE" } else { "+ ADD" }
+        }
+        let sa_hover = hover_x >= 544 && hover_x < 588 && hover_y >= 98 && hover_y < 111
+        fill_rect(mut buf, 544, 98, 44, 13, if adding_subject { accent } else { 0xFFFFFF }, if adding_subject { 0.34 } else if sa_hover { 0.20 } else { 0.09 })
+        draw_text(mut buf, 544 + (44 - text_width(add_s_lbl, 1)) / 2, 101, add_s_lbl, 1, fg, 0.95, false)
+
+        let can_del = journal.subjects.len() > 1
+        let sd_hover = can_del && hover_x >= 592 && hover_x < 622 && hover_y >= 98 && hover_y < 111
+        fill_rect(mut buf, 592, 98, 30, 13, 0xC93B2B, if sd_hover { 0.55 } else if can_del { 0.22 } else { 0.06 })
+        let del_s_lbl = if is_tr { "SIL" } else { "DEL" }
+        draw_text(mut buf, 592 + (30 - text_width(del_s_lbl, 1)) / 2, 101, del_s_lbl, 1, if can_del { fg } else { dim }, if can_del { 0.95 } else { 0.45 }, false)
+
+        // Row 1 subject chips (up to 4)
+        let n_subj = journal.subjects.len()
+        let active_s = if n_subj > 0 { journal.subject_idx % n_subj } else { 0 }
+        let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
+        for s in 0..r1_n {
+            let sx = DRAWER_IX + s.to_i64() * 58
+            let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= 114 && hover_y < 129
+            draw_subject_chip(mut buf, sx, 114, journal.subjects[s], s == active_s, hov, fg, dim)
         }
 
-        fill_rect(mut buf, DRAWER_IX, 131, DRAWER_IW, 1, 0xFFFFFF, 0.12)
+        // Inline subject input OR Row 2 of chips
+        if adding_subject {
+            fill_rect(mut buf, DRAWER_IX, 133, 180, 16, 0x050608, 0.72)
+            draw_border(mut buf, DRAWER_IX, 133, 180, 16, accent, 0.88)
+            let s_txt = if subject_draft.len() > 0 {
+                "${subject_draft}_"
+            } else {
+                if is_tr { "DERS ADI (MAX 7)_" } else { "NAME (MAX 7)_" }
+            }
+            draw_text(mut buf, DRAWER_IX + 5, 138, s_txt, 1, if subject_draft.len() > 0 { fg } else { dim }, 0.96, false)
+            let ok_hover = hover_x >= DRAWER_IX + 184 && hover_x < DRAWER_IX + 228 && hover_y >= 133 && hover_y < 149
+            fill_rect(mut buf, DRAWER_IX + 184, 133, 44, 16, accent, if ok_hover { 0.60 } else { 0.36 })
+            draw_border(mut buf, DRAWER_IX + 184, 133, 44, 16, accent, 0.82)
+            draw_text(mut buf, DRAWER_IX + 184 + (44 - text_width("OK", 1)) / 2, 138, "OK", 1, fg, 0.98, false)
+        } else if n_subj > 4 {
+            let r2_n: u64 = if n_subj > MAX_SUBJECTS { MAX_SUBJECTS } else { n_subj }
+            for s in 4..r2_n {
+                let col = (s - 4).to_i64()
+                let sx = DRAWER_IX + col * 58
+                let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= 133 && hover_y < 148
+                draw_subject_chip(mut buf, sx, 133, journal.subjects[s], s == active_s, hov, fg, dim)
+            }
+        }
 
-        // Drawer Tabs
+        let extra = subjects_extra_h(journal, adding_subject)
+        let div_y = 132 + extra
+        let body_y = 156 + extra
+        fill_rect(mut buf, DRAWER_IX, div_y, DRAWER_IW, 1, 0xFFFFFF, 0.12)
+
         for i in 0..boxes.len() {
             let b = boxes[i]
             if b.action == ACT_TAB_TASKS || b.action == ACT_TAB_SESSIONS || b.action == ACT_TAB_MIXER {
@@ -533,11 +621,9 @@ pub fn draw_hud(
             }
         }
 
-        // Active Tab Body
         if journal_tab == 0 {
-            // Tasks input box + Add button
-            fill_rect(mut buf, DRAWER_IX, 155, 180, 18, 0x050608, 0.65)
-            draw_border(mut buf, DRAWER_IX, 155, 180, 18, if task_typing { accent } else { 0xFFFFFF }, if task_typing { 0.85 } else { 0.22 })
+            fill_rect(mut buf, DRAWER_IX, body_y, 180, 18, 0x050608, 0.65)
+            draw_border(mut buf, DRAWER_IX, body_y, 180, 18, if task_typing { accent } else { 0xFFFFFF }, if task_typing { 0.85 } else { 0.22 })
             let show_txt = if task_draft.len() > 0 {
                 if task_typing { "${task_draft}_" } else { task_draft }
             } else if task_typing {
@@ -546,22 +632,22 @@ pub fn draw_hud(
                 if is_tr { "GOREV YAZ..." } else { "TYPE TASK..." }
             }
             let in_col = if task_draft.len() > 0 || task_typing { fg } else { dim }
-            draw_text(mut buf, DRAWER_IX + 5, 161, show_txt, 1, in_col, 0.94, false)
+            draw_text(mut buf, DRAWER_IX + 5, body_y + 6, show_txt, 1, in_col, 0.94, false)
 
-            let add_hover = hover_x >= DRAWER_IX + 184 && hover_x < DRAWER_IX + 228 && hover_y >= 155 && hover_y < 173
-            fill_rect(mut buf, DRAWER_IX + 184, 155, 44, 18, accent, if add_hover { 0.55 } else { 0.34 })
-            draw_border(mut buf, DRAWER_IX + 184, 155, 44, 18, accent, 0.80)
+            let add_hover = hover_x >= DRAWER_IX + 184 && hover_x < DRAWER_IX + 228 && hover_y >= body_y && hover_y < body_y + 18
+            fill_rect(mut buf, DRAWER_IX + 184, body_y, 44, 18, accent, if add_hover { 0.55 } else { 0.34 })
+            draw_border(mut buf, DRAWER_IX + 184, body_y, 44, 18, accent, 0.80)
             let add_lbl = if is_tr { "EKLE" } else { "ADD" }
-            draw_text(mut buf, DRAWER_IX + 184 + (44 - text_width(add_lbl, 1)) / 2, 161, add_lbl, 1, fg, 0.98, false)
+            draw_text(mut buf, DRAWER_IX + 184 + (44 - text_width(add_lbl, 1)) / 2, body_y + 6, add_lbl, 1, fg, 0.98, false)
 
-            // Task rows (up to 7 visible)
             if journal.tasks.len() == 0 {
-                draw_text(mut buf, DRAWER_IX, 188, if is_tr { "YAZMAK ICIN KUTUYA TIKLA." } else { "CLICK BOX OR PRESS N TO ADD." }, 1, dim, 0.80, false)
+                draw_text(mut buf, DRAWER_IX, body_y + 30, if is_tr { "YAZMAK ICIN KUTUYA TIKLA." } else { "CLICK BOX OR PRESS N TO ADD." }, 1, dim, 0.80, false)
             } else {
-                let max_show: u64 = if journal.tasks.len() > 7 { 7 } else { journal.tasks.len() }
+                let cap: u64 = if extra > 0 { 6 } else { 7 }
+                let max_show: u64 = if journal.tasks.len() > cap { cap } else { journal.tasks.len() }
                 for i in 0..max_show {
                     let t = journal.tasks[i]
-                    let ry = 179 + i.to_i64() * 20
+                    let ry = body_y + 23 + i.to_i64() * 20
                     let r_hover = hover_x >= DRAWER_IX && hover_x < 590 && hover_y >= ry && hover_y < ry + 16
                     fill_rect(mut buf, DRAWER_IX, ry + 2, 11, 11, if t.done { accent } else { 0x050608 }, if t.done { 0.90 } else { 0.50 })
                     draw_border(mut buf, DRAWER_IX, ry + 2, 11, 11, if t.done { accent } else { dim }, 0.78)
@@ -582,58 +668,59 @@ pub fn draw_hud(
             if journal_has_done_tasks(journal) {
                 let clr_lbl = if is_tr { "TEMIZLE" } else { "CLEAR DONE" }
                 let cw = text_width(clr_lbl, 1) + 10
-                let c_hover = hover_x >= DRAWER_IX && hover_x < DRAWER_IX + cw && hover_y >= 327 && hover_y < 342
-                fill_rect(mut buf, DRAWER_IX, 327, cw, 15, 0xFFFFFF, if c_hover { 0.18 } else { 0.08 })
-                draw_text(mut buf, DRAWER_IX + 5, 331, clr_lbl, 1, if c_hover { fg } else { dim }, 0.92, false)
+                let c_hover = hover_x >= DRAWER_IX && hover_x < DRAWER_IX + cw && hover_y >= 329 && hover_y < 344
+                fill_rect(mut buf, DRAWER_IX, 329, cw, 15, 0xFFFFFF, if c_hover { 0.18 } else { 0.08 })
+                draw_text(mut buf, DRAWER_IX + 5, 333, clr_lbl, 1, if c_hover { fg } else { dim }, 0.92, false)
             }
         } else if journal_tab == 1 {
-            // Sessions history tab
             let sum_line = if is_tr {
                 "TOPLAM: ${format_duration_short(journal.total_focus_secs, true)}  OTR: ${journal.sessions_count}"
             } else {
                 "TOTAL: ${format_duration_short(journal.total_focus_secs, false)}  SESS: ${journal.sessions_count}"
             }
-            draw_text(mut buf, DRAWER_IX, 158, sum_line, 1, fg, 0.92, false)
-            fill_rect(mut buf, DRAWER_IX, 170, DRAWER_IW, 1, 0xFFFFFF, 0.10)
+            draw_text(mut buf, DRAWER_IX, body_y + 2, sum_line, 1, fg, 0.92, false)
+            fill_rect(mut buf, DRAWER_IX, body_y + 14, DRAWER_IW, 1, 0xFFFFFF, 0.10)
 
             if journal.history.len() == 0 {
-                draw_text(mut buf, DRAWER_IX, 186, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.80, false)
+                draw_text(mut buf, DRAWER_IX, body_y + 28, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.80, false)
             } else {
                 let n = journal.history.len()
-                let show_n: u64 = if n > 8 { 8 } else { n }
+                let cap: u64 = if extra > 0 { 7 } else { 8 }
+                let show_n: u64 = if n > cap { cap } else { n }
                 for k in 0..show_n {
                     let s = journal.history[n - 1 - k]
-                    let ry = 178 + k.to_i64() * 20
-                    let scol = subject_color(s.subj_idx)
+                    let ry = body_y + 21 + k.to_i64() * 20
+                    let scol = s.subj_color
                     fill_rect(mut buf, DRAWER_IX, ry + 5, 4, 4, scol, 0.98)
-                    draw_text(mut buf, DRAWER_IX + 9, ry + 3, subject_name(s.subj_idx, is_tr), 1, fg, 0.94, false)
-                    draw_text(mut buf, DRAWER_IX + 44, ry + 3, mode_label(s.mode), 1, dim, 0.88, false)
+                    draw_text(mut buf, DRAWER_IX + 9, ry + 3, s.subj_name, 1, fg, 0.94, false)
+                    draw_text(mut buf, DRAWER_IX + 56, ry + 3, mode_label(s.mode), 1, dim, 0.88, false)
                     let dur_lbl = format_duration_short(s.duration_secs, is_tr)
-                    draw_text(mut buf, DRAWER_IX + 96, ry + 3, dur_lbl, 1, fg, 0.92, false)
+                    draw_text(mut buf, DRAWER_IX + 104, ry + 3, dur_lbl, 1, fg, 0.92, false)
                     let pur_lbl = if is_tr { "%${s.purity}" } else { "${s.purity}%" }
                     draw_text(mut buf, DRAWER_IX + DRAWER_IW - text_width(pur_lbl, 1), ry + 3, pur_lbl, 1, scol, 0.92, false)
                     fill_rect(mut buf, DRAWER_IX, ry + 15, DRAWER_IW, 1, 0xFFFFFF, 0.06)
                 }
             }
         } else {
-            // 4-Channel Ambient Sound Mixer tab
-            draw_text(mut buf, DRAWER_IX, 159, if is_tr { "4 KANAL MIKSER" } else { "4-CH MIXER" }, 1, fg, 0.94, false)
-            let p_hover = hover_x >= 540 && hover_x < 582 && hover_y >= 155 && hover_y < 169
-            fill_rect(mut buf, 540, 155, 42, 14, 0xFFFFFF, if p_hover { 0.22 } else { 0.10 })
+            draw_text(mut buf, DRAWER_IX, body_y + 4, if is_tr { "4 KANAL MIKSER" } else { "4-CH MIXER" }, 1, fg, 0.94, false)
+            let p_hover = hover_x >= 540 && hover_x < 582 && hover_y >= body_y && hover_y < body_y + 14
+            fill_rect(mut buf, 540, body_y, 42, 14, 0xFFFFFF, if p_hover { 0.22 } else { 0.10 })
             let preset_lbl = if is_tr { "DUNYA" } else { "WORLD" }
-            draw_text(mut buf, 540 + (42 - text_width(preset_lbl, 1)) / 2, 159, preset_lbl, 1, fg, 0.95, false)
+            draw_text(mut buf, 540 + (42 - text_width(preset_lbl, 1)) / 2, body_y + 4, preset_lbl, 1, fg, 0.95, false)
 
-            let m_hover = hover_x >= 586 && hover_x < 622 && hover_y >= 155 && hover_y < 169
-            fill_rect(mut buf, 586, 155, 36, 14, if muted { 0xC93B2B } else { accent }, if m_hover { 0.55 } else { 0.30 })
+            let m_hover = hover_x >= 586 && hover_x < 622 && hover_y >= body_y && hover_y < body_y + 14
+            fill_rect(mut buf, 586, body_y, 36, 14, if muted { 0xC93B2B } else { accent }, if m_hover { 0.55 } else { 0.30 })
             let m_lbl = if muted {
                 if is_tr { "KAPALI" } else { "OFF" }
             } else {
                 if is_tr { "ACIK" } else { "ON" }
             }
-            draw_text(mut buf, 586 + (36 - text_width(m_lbl, 1)) / 2, 159, m_lbl, 1, fg, 0.96, false)
+            draw_text(mut buf, 586 + (36 - text_width(m_lbl, 1)) / 2, body_y + 4, m_lbl, 1, fg, 0.96, false)
 
+            let ch_step: i64 = if extra > 0 { 25 } else { 28 }
+            let ch_y0 = body_y + 21
             for c in 0..4u64 {
-                let ry = 180 + c.to_i64() * 28
+                let ry = ch_y0 + c.to_i64() * ch_step
                 let lvl: f64 = if c == 0 { mix_c.to_f64() }
                     else if c == 1 { mix_r.to_f64() }
                     else if c == 2 { mix_w.to_f64() }
@@ -646,7 +733,6 @@ pub fn draw_hud(
                 fill_rect(mut buf, 486, ry, 14, 14, 0xFFFFFF, if cd_hover { 0.22 } else { 0.10 })
                 draw_text(mut buf, 490, ry + 3, "-", 1, fg, 0.96, false)
 
-                // 10 crisp pixel level segments
                 let filled_segs = (clamp_f64(lvl, 0.0, 1.0) * 10.0 + 0.05).to_i64()
                 for seg in 0..10i64 {
                     let sx = 505 + seg * 10
@@ -658,15 +744,15 @@ pub fn draw_hud(
                 draw_text(mut buf, 610, ry + 3, "+", 1, fg, 0.96, false)
             }
 
-            fill_rect(mut buf, DRAWER_IX, 294, DRAWER_IW, 1, 0xFFFFFF, 0.12)
+            fill_rect(mut buf, DRAWER_IX, 293, DRAWER_IW, 1, 0xFFFFFF, 0.12)
             let mv_line = if muted {
                 if is_tr { "ANA SES: KAPALI ($volume_pct%)" } else { "MASTER: MUTED ($volume_pct%)" }
             } else {
                 if is_tr { "ANA SES: %$volume_pct" } else { "MASTER: $volume_pct%" }
             }
-            draw_text(mut buf, DRAWER_IX, 303, mv_line, 1, fg, 0.92, false)
-            draw_text(mut buf, DRAWER_IX, 319, "SPACE: RUN  H: HIDE HUD", 1, dim, 0.80, false)
-            draw_text(mut buf, DRAWER_IX, 332, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.80, false)
+            draw_text(mut buf, DRAWER_IX, 300, mv_line, 1, fg, 0.92, false)
+            draw_text(mut buf, DRAWER_IX, 315, "SPACE: RUN  H: HIDE HUD", 1, dim, 0.80, false)
+            draw_text(mut buf, DRAWER_IX, 327, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.80, false)
         }
     }
 }
