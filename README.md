@@ -114,9 +114,6 @@ vigil/
 **Is VIGIL really built with the Blood programming language?**
 Yes. All application logic, pixel rendering, bitmap typography, hit-testing, timer state, animation loops, and tests are written in Blood (`v0.0.28`), with a small C11 shim (`c/platform_linux.c`) for X11 display output and PulseAudio playback.
 
-**Does sound play automatically when I launch VIGIL?**
-No. VIGIL always launches muted (`OFF`) so it never surprises you in a library or quiet workspace. Click `OFF` or press `M` when you want ambient audio.
-
 **How lightweight is it?**
 The compiled native binary is roughly `383 KB`, loads pre-decoded raw RGB scenes in under a millisecond, paces frames at ~30 FPS, and requires zero Electron, Chromium, or GPU frameworks.
 
