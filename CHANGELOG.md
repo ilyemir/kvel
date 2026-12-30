@@ -1,6 +1,32 @@
 # Changelog
 
-All notable changes to VIGIL are documented in this file.
+All notable changes to VIGIL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) per [AGENTS.md](AGENTS.md).
+
+## [1.2.0] - 2026-12-30
+
+### Added
+- Restored right-side frosted **Journal drawer** (`J`) with Knight Rank & XP, streak & purity %, adjustable daily goal (`-/+`), interactive **Tasks** checklist with live keyboard typing (`N`), **Sessions** history, and **4-Channel Ambient Mixer** (`campfire`, `rain`, `wind`, `brown`).
+- 1-click custom **Subject management** inside the Journal (`+ ADD` / `DEL`, up to 8 subjects in a 2-row chip grid, persistent colors and session history snapshots).
+- Pure HUD-free wallpaper toggle (`H`) and dynamic ~75% screen-width 16:9 centered startup window.
+- Interactive Linux installer (`install.sh`) with Desktop shortcut prompt and install-dir asset fallback (`~/.local/share/vigil/assets`).
+- Crisp 16x16 obsidian/crimson/ember pixel-art app icon (`assets/logo.png`, `assets/logo.svg`).
+- Repository versioning and release policy (`AGENTS.md`).
+
+### Changed
+- Replaced centered idle timer card and auto-fullscreen with a full-bleed unobstructed wallpaper view and a razor-thin bottom bar that collapses to a slim focus sliver.
+- Streamlined `README.md` and `CONTRIBUTING.md` for the Blood release.
+
+## [1.1.0] - 2026-12-30
+
+### Added
+- Frosted-glass HUD panels with 2-pass box blur, crisp `5x7` bitmap font, hover underlines, and world-switch caption toast.
+- Smooth idle-to-focus lighting transition and single-source-of-truth `HitBox` click handling.
+
+## [1.0.0] - 2026-12-30
+
+### Added
+- Complete rewrite from Rust/egui to **Blood (`v0.0.28`)** with a minimal C11 X11/PulseAudio host (`~390 KB` native binary).
+- Six mathematically seamless `8.0s` looping pixel-art worlds (`Campfire`, `Sakura`, `Dusk`, `Midnight`, `Payphone`, `Shiro`) and `44.1 kHz` ambient PCM stems.
 
 ## [0.3.0] - 2026-12-24
 

@@ -37,11 +37,11 @@ Six hand-tuned `8.0s` seamless looping pixel-art environments with smooth pixel-
 
 ### Linux Prebuilt Release
 
-Download `vigil-v1.1.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
+Download `vigil-v1.2.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
 
 ```bash
-tar -xzf vigil-v1.1.0-linux-x86_64.tar.gz
-cd vigil-v1.1.0-linux-x86_64
+tar -xzf vigil-v1.2.0-linux-x86_64.tar.gz
+cd vigil-v1.2.0-linux-x86_64
 ./install.sh
 ```
 
