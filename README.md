@@ -1,51 +1,101 @@
-# VIGIL
-
-A minimalist pixel-art study timer and ambient focus desktop app written in [Blood](https://github.com/anomalyco/blood). Six seamless looping pixel-art worlds, frosted-glass controls that stay out of your way, and a built-in study journal in a ~400 KB native Linux binary.
-
 <p align="center">
-  <img src="assets/screenshots/hud-idle.png" width="49%" alt="VIGIL Campfire world with minimal bottom bar" />
-  <img src="assets/screenshots/hud-journal.png" width="49%" alt="VIGIL frosted Journal drawer with Knight rank, custom subjects, and tasks" />
-</p>
-<p align="center">
-  <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL unobstructed focus mode with minimal bottom clock sliver" />
-  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura morning bay world" />
+  <img src="assets/logo.png" width="64" alt="VIGIL icon" />
 </p>
 
-## Worlds
+<h1 align="center">VIGIL</h1>
 
-Six hand-tuned `8.0s` seamless looping pixel-art environments with smooth pixel-dissolve transitions:
+<p align="center">
+  A minimalist pixel-art study timer and ambient focus desktop app written in <a href="https://github.com/anomalyco/blood">Blood</a> (~400 KB native Linux binary).
+</p>
 
-| Campfire | Sakura | Dusk |
-| :---: | :---: | :---: |
-| ![Campfire](assets/screenshots/world-campfire.gif) | ![Sakura](assets/screenshots/world-sakura.gif) | ![Dusk](assets/screenshots/world-dusk.gif) |
-| Smoldering cliffside coals & dying sparks | Morning train & drifting sakura petals | Hilltop streetlamp, moths & valley lights |
+<p align="center">
+  <img src="assets/screenshots/vigil-reel.gif" width="100%" alt="VIGIL — all 6 animated pixel-art worlds back-to-back" />
+</p>
 
-| Midnight | Payphone | Shiro |
-| :---: | :---: | :---: |
-| ![Midnight](assets/screenshots/world-midnight.gif) | ![Payphone](assets/screenshots/world-payphone.gif) | ![Shiro](assets/screenshots/world-shiro.gif) |
-| Peaceful snowfall & utility pole beacon | Rainy booth & wet glass reflections | Misty mountain keep & gliding flock |
+---
 
-## Highlights
+## How to Use VIGIL
 
-- **Study modes:** `FLOW` (Flowmodoro with 1:5 earned breaks and Deep Flow after 25 min), `25/5` and `50/10` Pomodoro, and `STOP` stopwatch.
-- **Unobstructed wallpaper view:** The scene fills the entire window right from launch (centered at ~75% screen width). While studying, the top strip fades away and the bottom bar collapses into a slim clock sliver. Press `H` to hide the HUD completely, or `F` / `F11` for fullscreen.
-- **Frosted study journal (`J`):** Track Knight rank & XP (`Lv.1 Ember Keeper` to `Lv.6 Arcane Sage`), streak, focus purity, and adjustable daily goals. Add or delete your own custom subjects in one click, manage a live task checklist, review completed sessions, and save everything locally in `~/.config/vigil_blood.ini`.
-- **Ambient sound mixer:** Layer four `44.1 kHz` stems (`campfire`, `rain`, `wind`, warm brown noise) independently per channel or snap back to each world's preset.
-- **Lightweight & bilingual:** Compiles with Blood to a standalone ~400 KB Linux binary with zero Electron or Chromium overhead, and switches instantly between English and Turkish (`EN` / `TR`).
+### 1. Pick a World, Mode & Subject
+
+Launch VIGIL and choose your environment from the top bar (`1`–`6`), cycle your study mode (`Tab` or click the mode label), and pick what you're studying from the subject chip on the bottom bar.
+
+- **`FLOW`** — Flowmodoro: study as long as you stay in flow, enter **Deep Flow** after 25 min, and earn a `1:5` break automatically.
+- **`25/5`** & **`50/10`** — Classic Pomodoro countdown timers with automatic break chime.
+- **`STOP`** — Clean open-ended stopwatch.
+
+<p align="center">
+  <img src="assets/screenshots/hud-idle.png" width="100%" alt="VIGIL launch screen with full-bleed wallpaper and compact bottom bar" />
+</p>
+
+### 2. Focus Without Clutter
+
+Press **`Space`** (or click **`START`**) to begin. The scene brightens, the top bar fades out, and the bottom bar shrinks into a tiny clock sliver so your pixel-art wallpaper stays wide open. Move your mouse anytime to bring the controls back, press **`H`** to hide the HUD completely, or **`F` / `F11`** for fullscreen.
+
+<p align="center">
+  <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL unobstructed focus mode with slim bottom sliver" />
+  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura world with translucent frosted controls" />
+</p>
+
+### 3. Open the Study Journal (`J`)
+
+Press **`J`** (or click **`JOURNAL`**) to slide open the frosted right-side drawer:
+
+- **Knight Rank & Daily Goal:** Earn XP from every focus session (`Lv.1 Ember Keeper` → `Lv.6 Arcane Sage`), track your streak and focus purity %, and adjust your daily goal in 30-minute steps (`-` / `+`).
+- **Custom Subjects:** Click **`+ ADD`** to create your own subjects (up to 8, auto-colored), click any chip to select it, or click **`DEL`** to remove the selected one.
+- **Tasks Tab:** Click the input box (or press **`N`** from anywhere) to add session tasks, check them off with a chime, delete items, or clear completed ones.
+- **Sessions Tab:** Review your total study time and recent completed sessions with subject, mode, duration, and purity %.
+- **Mixer Tab:** Mix all four `44.1 kHz` ambient stems (`Campfire`, `Rain`, `Wind`, warm `Brown` noise) independently, or click **`WORLD`** to restore the current scene's preset.
+
+<p align="center">
+  <img src="assets/screenshots/hud-journal.png" width="100%" alt="VIGIL frosted Journal drawer with Knight rank, custom subjects, and tasks" />
+</p>
+
+### 4. Take Breaks & Finish
+
+- Click **`BREAK`** (or press **`B`**) to ring the bell chime and start your earned break.
+- Click **`DONE`** to finish and save the session to your Journal history and streak (`~/.config/vigil_blood.ini`).
+- Click **`EN` / `TR`** (or press **`L`**) anytime to switch between English and Turkish.
+
+---
+
+## All 6 Animated Worlds
+
+Every world loops seamlessly every `8.0s` with pixel-dissolve transitions when switching scenes:
+
+**1. Campfire** — *Smoldering cliffside coals & drifting embers*
+![Campfire](assets/screenshots/world-campfire.gif)
+
+**2. Sakura** — *Morning train over the bay & drifting petals*
+![Sakura](assets/screenshots/world-sakura.gif)
+
+**3. Dusk** — *Hilltop streetlamp, moths & valley lights*
+![Dusk](assets/screenshots/world-dusk.gif)
+
+**4. Midnight** — *Quiet snowfall & utility pole beacon*
+![Midnight](assets/screenshots/world-midnight.gif)
+
+**5. Payphone** — *Rainy booth & wet glass reflections*
+![Payphone](assets/screenshots/world-payphone.gif)
+
+**6. Shiro** — *Misty mountain keep & gliding flock*
+![Shiro](assets/screenshots/world-shiro.gif)
+
+---
 
 ## Install
 
-### Linux Prebuilt Release
+### Prebuilt Linux Release (Recommended)
 
-Download `vigil-v1.2.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
+Download `vigil-v1.2.1-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
 
 ```bash
-tar -xzf vigil-v1.2.0-linux-x86_64.tar.gz
-cd vigil-v1.2.0-linux-x86_64
+tar -xzf vigil-v1.2.1-linux-x86_64.tar.gz
+cd vigil-v1.2.1-linux-x86_64
 ./install.sh
 ```
 
-`install.sh` installs the binary, scenes, audio, pixel-art icon, and app menu entry to `~/.local`, and asks whether to add a Desktop shortcut (`--desktop`, `--no-desktop`, and `--uninstall` are supported).
+`install.sh` installs the binary, scenes, audio, icon, and application menu entry under `~/.local`, and asks whether you want a Desktop shortcut (`--desktop`, `--no-desktop`, and `--uninstall` are also supported).
 
 ### Build from Source
 
@@ -61,18 +111,20 @@ blood build -o vigil
 ./install.sh
 ```
 
-## Shortcuts
+---
+
+## Keyboard Shortcuts
 
 | Key | Action |
 | :--- | :--- |
 | `Space` | Start or pause timer |
 | `Tab` | Cycle `FLOW`, `25/5`, `50/10`, `STOP` |
-| `1` - `6` | Switch pixel-art world |
+| `1` – `6` | Switch pixel-art world |
 | `B` | Start earned break |
 | `J` | Open or close Journal drawer |
 | `N` | Jump straight into adding a task |
 | `H` | Toggle HUD-free wallpaper mode |
-| `M` / `+` / `-` | Mute or adjust volume (mouse wheel also works) |
+| `M` / `+` / `-` | Toggle sound or adjust volume (scroll wheel also works) |
 | `D` | Log a distraction |
 | `L` | Switch English / Turkish |
 | `F` / `F11` | Toggle fullscreen |

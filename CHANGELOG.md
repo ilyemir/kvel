@@ -2,6 +2,12 @@
 
 All notable changes to VIGIL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) per [AGENTS.md](AGENTS.md).
 
+## [1.2.1] - 2026-12-31
+
+### Changed
+- Added a combined 6-world back-to-back showcase reel (`assets/screenshots/vigil-reel.gif`) at the top of `README.md`.
+- Rewrote `README.md` with a clear step-by-step usage walkthrough and full-width sequential GIFs for all 6 animated worlds.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added
