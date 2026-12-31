@@ -81,7 +81,16 @@ pub fn value_noise(x: f64, y: f64) -> f64 {
     top + (bot - top) * fy
 }
 
-// 4x4 ordered Bayer dithering threshold in [0.0, 1.0].
+// 2x2 ordered Bayer dithering threshold in (0.0, 1.0).
+pub fn bayer2(x: i64, y: i64) -> f64 {
+    let rx = ((x % 2) + 2) % 2
+    let ry = ((y % 2) + 2) % 2
+    let idx = ry * 2 + rx
+    let v: i64 = if idx == 0 { 0 } else if idx == 1 { 2 } else if idx == 2 { 3 } else { 1 }
+    (v.to_f64() + 0.5) / 4.0
+}
+
+// 4x4 ordered Bayer dithering threshold in (0.0, 1.0).
 pub fn bayer4(x: i64, y: i64) -> f64 {
     let rx = ((x % 4) + 4) % 4
     let ry = ((y % 4) + 4) % 4
@@ -105,6 +114,57 @@ pub fn bayer4(x: i64, y: i64) -> f64 {
         _ => 5,
     }
     (v.to_f64() + 0.5) / 16.0
+}
+
+// 8x8 ordered Bayer dithering threshold in (0.0, 1.0) derived recursively from bayer4.
+pub fn bayer8(x: i64, y: i64) -> f64 {
+    let rx = ((x % 8) + 8) % 8
+    let ry = ((y % 8) + 8) % 8
+    let b4 = (bayer4(rx / 2, ry / 2) * 16.0 - 0.5).to_i64()
+    let sub_idx = (ry % 2) * 2 + (rx % 2)
+    let sub: i64 = if sub_idx == 0 { 0 } else if sub_idx == 1 { 2 } else if sub_idx == 2 { 3 } else { 1 }
+    ((b4 * 4 + sub).to_f64() + 0.5) / 64.0
+}
+
+// Quantize normalized loop time u in [0, 1) onto discrete pixel animation cadence steps.
+pub fn step_u(u: f64, steps: i64) -> f64 {
+    ((fract_f64(u) * steps.to_f64()).to_i64().to_f64()) / steps.to_f64()
+}
+
+// Exact seamless harmonic angle for integer divisor k of LOOP_SECS.
+pub fn harm_ang(u: f64, k: i64, phase: f64) -> f64 {
+    fract_f64(u * k.to_f64() + phase) * TAU
+}
+
+pub fn smoothstep_f64(t: f64) -> f64 {
+    let k = clamp_f64(t, 0.0, 1.0)
+    k * k * (3.0 - 2.0 * k)
+}
+
+// Asymmetric rise -> hold -> ease-out envelope over phase p.
+pub fn pulse_asym(p: f64, rise_end: f64, hold_end: f64, fall_end: f64) -> f64 {
+    let q = fract_f64(p)
+    if q < rise_end {
+        if rise_end <= 0.0 { 1.0 } else { smoothstep_f64(q / rise_end) }
+    } else if q < hold_end {
+        1.0
+    } else if q < fall_end {
+        let f = (q - hold_end) / (fall_end - hold_end)
+        let inv = 1.0 - clamp_f64(f, 0.0, 1.0)
+        inv * inv
+    } else {
+        0.0
+    }
+}
+
+// Directional diagonal wave + native 1x1 8x8 ordered Bayer world transition.
+pub fn transition_keep_prev(x: i64, y: i64, t: f64) -> bool {
+    if t <= 0.0 { return true }
+    if t >= 1.0 { return false }
+    let e = smoothstep_f64(t)
+    let wave = (x.to_f64() / SCENE_W.to_f64()) * 0.34 + (y.to_f64() / SCENE_H.to_f64()) * 0.14
+    let dither = bayer8(x, y) * 0.52
+    (wave + dither) > e * 1.01
 }
 
 pub fn rgb(r: u32, g: u32, b: u32) -> u32 {
@@ -293,6 +353,64 @@ pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool
                 let g = (ch_g(o).to_f64() * oi + ch_g(veil).to_f64() * a).to_u32()
                 let b = (ch_b(o).to_f64() * oi + ch_b(veil).to_f64() * a).to_u32()
                 buf[i] = rgb(r, g, b)
+            }
+        }
+    }
+}
+
+// Strict palette ordered-dithering pixel writers (zero alpha smear).
+pub fn dither_px(mut buf: Vec<u32>, x: i64, y: i64, col: u32, coverage: f64) {
+    if coverage > bayer4(x, y) {
+        set_px(mut buf, x, y, col)
+    }
+}
+
+pub fn dither_px2(mut buf: Vec<u32>, x: i64, y: i64, col: u32, coverage: f64) {
+    if coverage > bayer2(x, y) {
+        set_px(mut buf, x, y, col)
+    }
+}
+
+pub fn dither_tint_px(mut buf: Vec<u32>, x: i64, y: i64, tint_col: u32, coverage: f64, step_mix: f64) {
+    if x >= 0 && y >= 0 && x < SCENE_W.to_i64() && y < SCENE_H.to_i64() {
+        if coverage > bayer4(x, y) {
+            let orig = get_px(buf, x, y)
+            set_px(mut buf, x, y, lerp_px(orig, tint_col, step_mix))
+        }
+    }
+}
+
+// 2-ring hue-shifted ordered-Bayer halo replacing soft float glow smear.
+pub fn draw_bayer_halo(
+    mut buf: Vec<u32>,
+    cx: i64,
+    cy: i64,
+    radius: i64,
+    y_squash: f64,
+    col_outer: u32,
+    col_inner: u32,
+    intensity: f64,
+) {
+    if intensity <= 0.01 || radius <= 0 {
+        return
+    }
+    let rf = radius.to_f64()
+    let y_rad = (rf / clamp_f64(y_squash, 0.4, 4.0)).to_i64() + 1
+    for dy in -y_rad..=y_rad {
+        for dx in -radius..=radius {
+            let fx = dx.to_f64()
+            let fy = dy.to_f64() * y_squash
+            let d = sqrt_f64(fx * fx + fy * fy)
+            if d < rf {
+                let fall = 1.0 - d / rf
+                let q = ((fall * 5.0).to_i64().to_f64()) / 5.0
+                let px = cx + dx
+                let py = cy + dy
+                if fall > 0.52 {
+                    dither_tint_px(mut buf, px, py, col_inner, q * intensity * 1.15, 0.52)
+                } else {
+                    dither_tint_px(mut buf, px, py, col_outer, q * intensity * 0.95, 0.36)
+                }
             }
         }
     }

@@ -61,7 +61,7 @@ Press **`J`** (or click **`JOURNAL`**) to slide open the frosted right-side draw
 
 ## All 6 Animated Worlds
 
-Every world loops seamlessly every `8.0s` with pixel-dissolve transitions when switching scenes:
+Every world loops seamlessly every `8.0s` (`12.5 FPS`, exact integer pixels) with a directional `8x8` Bayer wave-dissolve transition when switching scenes:
 
 **1. Campfire** — *Smoldering cliffside coals & drifting embers*
 ![Campfire](assets/screenshots/world-campfire.gif)
@@ -87,11 +87,11 @@ Every world loops seamlessly every `8.0s` with pixel-dissolve transitions when s
 
 ### Prebuilt Linux Release (Recommended)
 
-Download `vigil-v1.2.1-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
+Download `vigil-v1.3.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
 
 ```bash
-tar -xzf vigil-v1.2.1-linux-x86_64.tar.gz
-cd vigil-v1.2.1-linux-x86_64
+tar -xzf vigil-v1.3.0-linux-x86_64.tar.gz
+cd vigil-v1.3.0-linux-x86_64
 ./install.sh
 ```
 
