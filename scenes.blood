@@ -18,25 +18,29 @@ pub fn load_scene_rgb(path: str) -> Vec<u32> needs { std.sys.Fs } {
 }
 
 // =========================================================================
-// WORLD 0: CAMPFIRE — Harmonic coals, spark-pop, heat shimmer, rim-lit grass
-// Palette (hue-shifted): #2A1726 -> #591D22 -> #A62C22 -> #D95326 -> #F28C28 -> #FFD470 -> #FFF2B8
+// WORLD 0: CAMPFIRE — Harmonic coals, spark-pop rest pacing, clean moon
 // =========================================================================
-fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
-    let power = if deep_flow { 1.22 } else { 1.0 }
+fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
+    let uq = step_u(u, steps)
+    let deep_flow = mood == 2
+    let is_break = mood == 4
+    let is_paused = mood == 3
+    let power = if deep_flow { 1.16 } else if is_break || is_paused { 0.88 } else { 1.0 }
 
-    // 1. Multi-frequency non-syncing breathing rhythm (1x, 3x, 5x harmonics of 8.0s)
-    let breath = sin_f64(harm_ang(uq, 1, 0.0)) * 0.48
-        + sin_f64(harm_ang(uq, 3, 0.21)) * 0.32
-        + cos_f64(harm_ang(uq, 5, 0.63)) * 0.20
-    let pop = pulse_asym(uq - 0.34, 0.03, 0.06, 0.20)
-    let fire_lvl = clamp_f64((0.28 + breath * 0.14 + pop * 0.22) * power, 0.14, 0.66)
+    // Hero rest phase (spark-pop once per 16s GIF / once per 32s live study mode)
+    let hp = if live_mode { fract_f64(time_secs / 32.0) } else { uq }
+    let pop = if is_break || is_paused { 0.0 } else { pulse_asym(hp - 0.22, 0.018, 0.032, 0.11) }
 
-    // Seamless circular noise sampling for smoldering coals
-    let n_cx = cos_f64(harm_ang(uq, 2, 0.0)) * 0.95
-    let n_cy = sin_f64(harm_ang(uq, 2, 0.0)) * 0.95
+    // 1. Multi-frequency breathing coals (harmonics doubled for 16.0s LOOP_SECS)
+    let breath = sin_f64(harm_ang(uq, 2, 0.0)) * 0.48
+        + sin_f64(harm_ang(uq, 6, 0.21)) * 0.32
+        + cos_f64(harm_ang(uq, 10, 0.63)) * 0.20
+    let fire_lvl = clamp_f64((0.28 + breath * 0.13 + pop * 0.20) * power, 0.14, 0.64)
 
-    // 2. Coals & Flame Core (discrete hue-shifted palette snaps, zero alpha smear)
+    let n_cx = cos_f64(harm_ang(uq, 4, 0.0)) * 0.95
+    let n_cy = sin_f64(harm_ang(uq, 4, 0.0)) * 0.95
+
+    // 2. Coals & Flame Core
     for y in 244..277i64 {
         for x in 134..176i64 {
             let c = get_px(base, x, y)
@@ -45,7 +49,7 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
             let b = ch_b(c).to_f64()
             if r > 62.0 && r > g + 14.0 && (r - b) > 26.0 {
                 let n = value_noise(x.to_f64() * 0.28 + n_cx, y.to_f64() * 0.28 + n_cy)
-                let heat = (r / 255.0) * 0.62 + n * 0.34 + breath * 0.11 * power + pop * 0.18
+                let heat = (r / 255.0) * 0.62 + n * 0.34 + breath * 0.11 * power + pop * 0.16
                 let col: u32 = if heat > 0.94 { 0xFFF2B8 }
                     else if heat > 0.80 { 0xFFD470 }
                     else if heat > 0.67 { 0xF28C28 }
@@ -61,8 +65,8 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 3. Subtle 1px horizontal heat-shimmer strictly above the flame core (reading from `base`!)
-    let sh_ang = harm_ang(uq, 3, 0.10)
+    // 3. Subtle 1px horizontal heat shimmer above flame core
+    let sh_ang = harm_ang(uq, 6, 0.10)
     for y in 214..245i64 {
         let env = sin_f64(((y - 214).to_f64() / 31.0) * PI)
         let w = sin_f64(sh_ang + y.to_f64() * 0.55) * env
@@ -74,21 +78,19 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 4. Ordered-Bayer firepit halo + dynamic warm rim-light on cliff rocks & crouched figure
-    draw_bayer_halo(mut dst, 154, 259, 86, 1.45, 0x7A2220, 0xD95326, fire_lvl * 0.66)
-    let rim_cov = clamp_f64((0.22 + (breath * 0.5 + 0.5) * 0.38 + pop * 0.35) * power, 0.12, 0.85)
+    // 4. Ordered-Bayer firepit halo + dynamic warm rim-light
+    draw_bayer_halo(mut dst, 154, 259, 86, 1.45, 0x7A2220, 0xD95326, fire_lvl * 0.64)
+    let rim_cov = clamp_f64((0.22 + (breath * 0.5 + 0.5) * 0.36 + pop * 0.32) * power, 0.12, 0.84)
     for y in 158..279i64 {
         for x in 52..247i64 {
             let c = get_px(base, x, y)
             let r = ch_r(c).to_f64()
             let g = ch_g(c).to_f64()
             let b = ch_b(c).to_f64()
-            // Fire-facing cliff rock faces (existing red bounce) & silhouette right edge near fire
             if r > g + 16.0 && r < 170.0 && r > b + 14.0 {
                 let d_scale = clamp_f64(1.0 - (abs_i64(x - 154).to_f64() / 110.0), 0.15, 1.0)
                 dither_tint_px(mut dst, x, y, 0xD95326, rim_cov * d_scale * 0.62, 0.34)
             }
-            // Crisp 1px fire-facing rim-light on the crouched figure (left edge faces the coals)
             if x >= 202 && x <= 232 && y >= 242 && y <= 278 {
                 let lum_cur = luma_px(c)
                 let lum_left = luma_px(get_px(base, x - 1, y))
@@ -103,7 +105,7 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
     // 5. Tiny 2-3px cliff ledge grass tufts swaying gently & catching fire rim-light
     let gx: [i64; 7] = [184, 196, 238, 250, 266, 282, 298]
     let gy: [i64; 7] = [279, 279, 273, 271, 271, 272, 279]
-    let grass_ang = harm_ang(uq, 2, 0.12)
+    let grass_ang = harm_ang(uq, 4, 0.12)
     for i in 0..7 {
         let sway_f = sin_f64(grass_ang + i.to_f64() * 0.85)
         let tip_dx: i64 = if sway_f > 0.48 { 1 } else if sway_f < -0.58 { -1 } else { 0 }
@@ -120,14 +122,13 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         } else if lit > 0.30 {
             set_px(mut dst, bx + tip_dx, by - 1, 0xD95326)
         }
-        // Second blade in tuft
         set_px(mut dst, bx + 2, by, 0x2A1726)
         set_px(mut dst, bx + 2 + tip_dx, by - 1, if lit > 0.38 { 0xA62C22 } else { 0x3D2330 })
     }
 
-    // 6. Log-settle spark-pop burst once per 8.0s loop (3 arcing pixel sparks)
-    if uq >= 0.34 && uq < 0.56 {
-        let tp = (uq - 0.34) / 0.22
+    // 6. Log-settle spark-pop burst (calm 1.8s window inside 16s GIF / 32s live rest cycle)
+    if !is_break && !is_paused && hp >= 0.22 && hp < 0.33 {
+        let tp = (hp - 0.22) / 0.11
         let s_col: u32 = if tp < 0.28 { 0xFFF2B8 } else if tp < 0.62 { 0xF28C28 } else { 0xA62C22 }
         let s_cov = if tp < 0.72 { 1.0 } else { (1.0 - tp) / 0.28 }
         let dxs: [f64; 3] = [-7.0, 2.0, 9.0]
@@ -139,17 +140,16 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 7. Rising embers with sinusoidal sway, ease-out vertical rise, hue-shift decay (1x & 2x harmonics)
-    let count: i64 = if deep_flow { 16 } else { 12 }
+    // 7. Rising embers with calm upward drift (decoupled harmonics of 16.0s)
+    let count: i64 = if is_break || is_paused { 8 } else if deep_flow { 11 } else { 10 }
     for i in 0..count {
         let seed = hash2(i, 71)
-        let spd: i64 = if (i % 3) == 0 { 2 } else { 1 }
+        let spd: i64 = if (i % 3) == 0 { 4 } else { 2 }
         let m = fract_f64(seed + uq * spd.to_f64())
-        let sway = sin_f64(harm_ang(uq, 2, seed * 3.1)) * (2.5 + m * 5.5) + m * 9.0
+        let sway = sin_f64(harm_ang(uq, 4, seed * 3.1)) * (2.5 + m * 5.0) + m * 8.5
         let sx = (154.0 + (hash2(i, 91) - 0.5) * 20.0 + sway).to_i64()
-        // Ease-out upward drift (fast out of fire, slowing as embers cool)
         let rise = m * (1.35 - 0.35 * m)
-        let sy = (256.0 - rise * 130.0).to_i64()
+        let sy = (256.0 - rise * 128.0).to_i64()
         if m < 0.18 {
             set_px(mut dst, sx, sy, 0xFFF2B8)
         } else if m < 0.46 {
@@ -161,17 +161,14 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 8. Crescent moon Bayer halo + slow decoupled night stars (1x, 2x, 3x harmonics)
-    let moon_p = sin_f64(harm_ang(uq, 1, 0.0)) * 0.5 + 0.5
-    draw_bayer_halo(mut dst, 563, 46, 28, 1.0, 0x525B78, 0xB8C4D8, 0.18 + moon_p * 0.16)
+    // 8. Clean crisp crescent moon (zero Bayer halo!) + slow decoupled twinkling stars
     let stars_x: [i64; 10] = [246, 294, 338, 382, 418, 466, 510, 602, 162, 316]
     let stars_y: [i64; 10] = [36, 58, 28, 62, 40, 26, 52, 78, 44, 92]
-    let stars_k: [i64; 10] = [1, 2, 1, 3, 2, 1, 3, 2, 1, 3]
+    let stars_k: [i64; 10] = [2, 4, 2, 6, 4, 2, 6, 4, 2, 6]
     for i in 0..10 {
         let tw = sin_f64(harm_ang(uq, stars_k[i], i.to_f64() * 0.17)) * 0.5 + 0.5
         if tw > 0.78 {
-            let sc: u32 = 0xF2E8CF
-            set_px(mut dst, stars_x[i], stars_y[i], sc)
+            set_px(mut dst, stars_x[i], stars_y[i], 0xF2E8CF)
             if i == 0 || i == 2 || i == 5 {
                 dither_px2(mut dst, stars_x[i] - 1, stars_y[i], 0xB8B2A6, 0.75)
                 dither_px2(mut dst, stars_x[i] + 1, stars_y[i], 0xB8B2A6, 0.75)
@@ -187,19 +184,19 @@ fn anim_campfire(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
 }
 
 // =========================================================================
-// WORLD 1: SAKURA (exd3w8) — Passing train, bay reflections, 3D tumbling petals
-// Palette (hue-shifted): far #D4BCC8/#E4D2DC, fg #D96B82 -> #F2A2B2 -> #FFE8EC,
-//                        train win #4A5D73 -> #9BB6C7 -> #FFE6B8
+// WORLD 1: SAKURA — Stop-and-go train with mid-bridge pause & rest window
 // =========================================================================
-fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
+fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
+    let uq = step_u(u, steps)
+    let deep_flow = mood == 2
+    let is_break = mood == 4
 
-    // 1. Coral morning sun subtle Bayer halo (158, 98)
-    let sun_p = sin_f64(harm_ang(uq, 1, 0.0)) * 0.5 + 0.5
-    draw_bayer_halo(mut dst, 158, 98, 42, 1.0, 0xE89888, 0xFFD8C8, 0.16 + sun_p * 0.14)
+    // 1. Coral morning sun subtle Bayer halo
+    let sun_p = sin_f64(harm_ang(uq, 2, 0.0)) * 0.5 + 0.5
+    draw_bayer_halo(mut dst, 158, 98, 42, 1.0, 0xE89888, 0xFFD8C8, 0.14 + sun_p * 0.12)
 
-    // 2. Gentle 1px horizon cloud-wisp drift (66..448, 60..152)
-    let c_shift: i64 = (sin_f64(harm_ang(uq, 1, 0.1)) * 2.0).to_i64()
+    // 2. Gentle 1px horizon cloud-wisp drift
+    let c_shift: i64 = (sin_f64(harm_ang(uq, 2, 0.1)) * 2.0).to_i64()
     if c_shift != 0 {
         for y in 62..148i64 {
             for x in 70..444i64 {
@@ -216,7 +213,7 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
         }
     }
 
-    // 3. Reconstruct open bridge span where the parked train sat in base (x: 218..412, y: 243..262)
+    // 3. Reconstruct open bridge span where parked train sat in base (x: 218..412, y: 243..262)
     for x in 218..412i64 {
         for y in 243..257i64 {
             let dy: i64 = if x < 252 {
@@ -232,32 +229,60 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
         }
     }
 
-    // 4. Passing 3-car morning train across the bridge once per 8.0s loop (right -> left)
-    let train_x = (556.0 - uq * 620.0).to_i64()
-    for dx in 0..184i64 {
-        let wx = train_x + dx
-        if wx >= 124 && wx < 550 {
-            let sx_raw = 228 + dx
-            // Heal the 2 foreground lamp-post columns embedded inside base train pixels
-            let sx_src = if (sx_raw >= 299 && sx_raw <= 301) || (sx_raw >= 381 && sx_raw <= 383) {
-                sx_raw - 1
-            } else {
-                sx_raw
-            }
-            for dy in 0..18i64 {
-                let wy = 243 + dy
-                let src = get_px(base, sx_src, wy)
-                if !(dy == 0 && luma_px(src) > 190.0) {
-                    let sr = ch_r(src)
-                    if dy >= 5 && dy <= 11 && sr < 96 {
-                        // Crisp horizontal sunlit/shaded window panes (zero diagonal striping!)
-                        let in_sun = wx >= 140 && wx <= 250
-                        let win_col: u32 = if dy <= 7 && in_sun { 0xFFE6B8 }
-                            else if dy <= 8 { 0x9BB6C7 }
-                            else { 0x4A5D73 }
-                        set_px(mut dst, wx, wy, win_col)
-                    } else {
-                        set_px(mut dst, wx, wy, src)
+    // 4. Cinematic stop-and-go train: glide -> ease-out pause mid-bridge -> ease-in depart -> stillness
+    let hp = if live_mode { fract_f64(time_secs / 32.0) } else { uq }
+    let train_x_f: f64 = if live_mode {
+        if hp < 0.15 {
+            let t = hp / 0.15
+            let inv = 1.0 - t
+            554.0 - (1.0 - inv * inv * inv) * 318.0
+        } else if hp < 0.25 {
+            236.0
+        } else if hp < 0.40 {
+            let t = (hp - 0.25) / 0.15
+            236.0 - (t * t * t) * 304.0
+        } else {
+            -240.0
+        }
+    } else {
+        if hp < 0.28 {
+            let t = hp / 0.28
+            let inv = 1.0 - t
+            554.0 - (1.0 - inv * inv * inv) * 318.0
+        } else if hp < 0.46 {
+            236.0
+        } else if hp < 0.74 {
+            let t = (hp - 0.46) / 0.28
+            236.0 - (t * t * t) * 304.0
+        } else {
+            -240.0
+        }
+    }
+    let train_x = train_x_f.to_i64()
+    if train_x + 184 > 124 && train_x < 550 {
+        for dx in 0..184i64 {
+            let wx = train_x + dx
+            if wx >= 124 && wx < 550 {
+                let sx_raw = 228 + dx
+                let sx_src = if (sx_raw >= 299 && sx_raw <= 301) || (sx_raw >= 381 && sx_raw <= 383) {
+                    sx_raw - 1
+                } else {
+                    sx_raw
+                }
+                for dy in 0..18i64 {
+                    let wy = 243 + dy
+                    let src = get_px(base, sx_src, wy)
+                    if !(dy == 0 && luma_px(src) > 190.0) {
+                        let sr = ch_r(src)
+                        if dy >= 5 && dy <= 11 && sr < 96 {
+                            let in_sun = wx >= 140 && wx <= 250
+                            let win_col: u32 = if dy <= 7 && in_sun { 0xFFE6B8 }
+                                else if dy <= 8 { 0x9BB6C7 }
+                                else { 0x4A5D73 }
+                            set_px(mut dst, wx, wy, win_col)
+                        } else {
+                            set_px(mut dst, wx, wy, src)
+                        }
                     }
                 }
             }
@@ -290,9 +315,9 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
         }
     }
 
-    // 6. Bay water shimmer: morning sunlight column + moving rippled train reflection
-    let sun_rip_ang = harm_ang(uq, 2, 0.0)
-    let sun_rip_ang2 = harm_ang(uq, 3, 0.35)
+    // 6. Bay water shimmer: sunlight column + rippled train reflection when train is on bridge
+    let sun_rip_ang = harm_ang(uq, 4, 0.0)
+    let sun_rip_ang2 = harm_ang(uq, 6, 0.35)
     for y in 319..356i64 {
         let wy_f = y.to_f64()
         let glint = sin_f64(sun_rip_ang + wy_f * 0.65) + cos_f64(sun_rip_ang2 - wy_f * 0.42) * 0.5
@@ -309,7 +334,7 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
     }
     let tr_x0 = clamp_i64(train_x, 124, 549)
     let tr_x1 = clamp_i64(train_x + 184, 124, 550)
-    let tr_rip_ang = harm_ang(uq, 4, 0.0)
+    let tr_rip_ang = harm_ang(uq, 8, 0.0)
     if tr_x1 > tr_x0 {
         for wy in 319..331i64 {
             let ripple = (sin_f64(tr_rip_ang + wy.to_f64() * 0.95) * 1.4).to_i64()
@@ -328,8 +353,8 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
         }
     }
 
-    // 7. Outer sakura blossom wind sway (excluding perched bird box x: 452..484, y: 76..136)
-    let branch_sway = sin_f64(harm_ang(uq, 2, 0.2)) > 0.35
+    // 7. Outer sakura blossom wind sway (excluding perched bird box)
+    let branch_sway = sin_f64(harm_ang(uq, 4, 0.2)) > 0.35
     if branch_sway {
         for y in 36..226i64 {
             for x in 295..636i64 {
@@ -346,17 +371,16 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
             }
         }
     }
-    // Perched bird subtle 1px tail-tip breath (3x harmonic hold)
-    if sin_f64(harm_ang(uq, 3, 0.0)) > 0.62 {
+    if sin_f64(harm_ang(uq, 6, 0.0)) > 0.62 {
         set_px(mut dst, 469, 127, get_px(base, 468, 126))
     }
 
-    // 8. Far background petals (18 petals, 1px desaturated, slow 1x = 8.0s, behind foreground tree/buildings)
-    for i in 0..18i64 {
+    // 8. Far background petals (calm 16s harmonic drift)
+    for i in 0..16i64 {
         let seed_t = hash2(i, 19)
         let seed_x = hash2(i, 37)
-        let m = fract_f64(seed_t + uq)
-        let sway = sin_f64(harm_ang(uq, 2, seed_t * 2.5)) * 7.0
+        let m = fract_f64(seed_t + uq * 2.0)
+        let sway = sin_f64(harm_ang(uq, 4, seed_t * 2.5)) * 6.5
         let px = (260.0 + seed_x * 380.0 - m * 240.0 + sway).to_i64()
         let py = (8.0 + m * 244.0).to_i64()
         if px >= 0 && px < SCENE_W.to_i64() && py >= 0 && py < 258 {
@@ -366,38 +390,34 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
         }
     }
 
-    // 9. Foreground tumbling petals (14/18 petals, 4-frame 3D flip + wind-gust acceleration!)
-    let fg_count: i64 = if deep_flow { 18 } else { 14 }
-    let frame_idx = (uq * 100.0).to_i64()
+    // 9. Foreground tumbling petals (calmer in deep flow / break)
+    let fg_count: i64 = if is_break { 9 } else if deep_flow { 11 } else { 13 }
+    let frame_idx = (uq * 200.0).to_i64()
     for i in 0..fg_count {
         let seed_t = hash2(i, 53)
         let seed_x = hash2(i, 83)
-        let spd: i64 = if (i % 3) == 0 { 2 } else { 1 }
-        let gust = sin_f64(harm_ang(uq, 1, 0.15)) * 0.035
+        let spd: i64 = if (i % 3) == 0 { 3 } else { 2 }
+        let gust = sin_f64(harm_ang(uq, 2, 0.15)) * 0.025
         let m = fract_f64(seed_t + uq * spd.to_f64() + gust)
-        let sway = sin_f64(harm_ang(uq, 2, seed_x * 3.0)) * 16.0
+        let sway = sin_f64(harm_ang(uq, 4, seed_x * 3.0)) * 14.0
         let px = (340.0 + seed_x * 310.0 - m * 410.0 + sway).to_i64()
         let py = (6.0 + m * 348.0).to_i64()
         if px >= 2 && px < SCENE_W.to_i64() - 3 && py >= 2 && py < SCENE_H.to_i64() - 2 {
-            let tumble = ((frame_idx / 3 + i * 2) % 4)
+            let tumble = ((frame_idx / 4 + i * 2) % 4)
             if tumble == 0 {
-                // Broad 3x2 curved petal
                 set_px(mut dst, px, py, 0xFFE8EC)
                 set_px(mut dst, px + 1, py, 0xF2A2B2)
                 set_px(mut dst, px + 2, py, 0xF2A2B2)
                 set_px(mut dst, px, py + 1, 0xD96B82)
                 set_px(mut dst, px + 1, py + 1, 0xF2A2B2)
             } else if tumble == 1 {
-                // Diagonal 2x2
                 set_px(mut dst, px, py, 0xFFE8EC)
                 set_px(mut dst, px, py + 1, 0xD96B82)
                 set_px(mut dst, px + 1, py + 1, 0xF2A2B2)
             } else if tumble == 2 {
-                // Edge-on 2x1 flip sliver
                 set_px(mut dst, px, py, 0xFFE8EC)
                 set_px(mut dst, px + 1, py, 0xD96B82)
             } else {
-                // Reverse diagonal 2x2
                 set_px(mut dst, px + 1, py, 0xFFE8EC)
                 set_px(mut dst, px, py + 1, 0xF2A2B2)
                 set_px(mut dst, px + 1, py + 1, 0xD96B82)
@@ -407,25 +427,18 @@ fn anim_sakura(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: 
 }
 
 // =========================================================================
-// WORLD 2: DUSK (pomo69) — Light-reactive moths, Bayer cone, dust, valley car
-// Palette (hue-shifted): shadow #24213B, cone #9E5258 -> #D98254 -> #F7C97E -> #FFF2C2
+// WORLD 2: DUSK — Continuous smooth Lissajous moths, calm steady lamp
 // =========================================================================
-fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
-    let deep = if deep_flow { 1.18 } else { 1.0 }
+fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
+    let uq = step_u(u, steps)
+    let deep_flow = mood == 2
+    let deep = if deep_flow { 1.12 } else { 1.0 }
 
-    // 1. Streetlamp voltage hum + single realistic micro-dip per 8.0s loop
-    let hum = sin_f64(harm_ang(uq, 7, 0.0)) * 0.025
-    let volt = if !deep_flow && uq >= 0.61 && uq < 0.63 {
-        0.66
-    } else if !deep_flow && uq >= 0.63 && uq < 0.645 {
-        0.88
-    } else {
-        1.0 + hum
-    }
+    // 1. Calm steady warm streetlamp hum (harsh 0.66 voltage blink removed)
+    let volt = 1.0 + sin_f64(harm_ang(uq, 6, 0.0)) * 0.02
 
-    // 2. Bayer-4x4 bulb halo & airy downward geometric sidewalk light cone (skipping dark pole)
-    draw_bayer_halo(mut dst, 491, 107, 34, 1.0, 0xD98254, 0xF7C97E, 0.34 * volt * deep)
+    // 2. Bayer-4x4 bulb halo & airy downward geometric sidewalk light cone
+    draw_bayer_halo(mut dst, 491, 107, 32, 1.0, 0xD98254, 0xF7C97E, 0.30 * volt * deep)
     for y in 110..356i64 {
         let dy = (y - 108).to_f64()
         let hw = 10.0 + dy * 0.27
@@ -433,54 +446,60 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
         let x1 = clamp_i64((491.0 + hw).to_i64(), 414, 566)
         let v_fade = clamp_f64(1.0 - dy / 275.0, 0.14, 1.0)
         for x in x0..x1 {
-            // Do not tint solid dark utility pole silhouette
             if !(x >= 497 && x <= 510 && luma_px(get_px(base, x, y)) < 48.0) {
                 let d_edge = 1.0 - (abs_i64(x - 491).to_f64() / hw)
-                let cov = clamp_f64(d_edge * v_fade * 0.36 * volt * deep, 0.0, 0.50)
+                let cov = clamp_f64(d_edge * v_fade * 0.34 * volt * deep, 0.0, 0.48)
                 if cov > 0.06 {
                     let t_col: u32 = if d_edge > 0.50 && dy < 140.0 { 0xF7C97E } else { 0xD98254 }
-                    dither_tint_px(mut dst, x, y, t_col, cov, if d_edge > 0.50 { 0.24 } else { 0.17 })
+                    dither_tint_px(mut dst, x, y, t_col, cov, if d_edge > 0.50 { 0.22 } else { 0.16 })
                 }
             }
         }
     }
 
-    // 3. Barely visible 1px floating dust motes strictly inside the Bayer light cone
-    for i in 0..10i64 {
+    // 3. Faint floating dust motes inside the cone
+    for i in 0..9i64 {
         let seed = hash2(i, 41)
-        let spd: i64 = if (i % 2) == 0 { 1 } else { 2 }
-        let dx = (hash2(i, 67) - 0.5) * 68.0 + sin_f64(harm_ang(uq, spd, seed * 2.0)) * 9.0
+        let spd: i64 = if (i % 2) == 0 { 2 } else { 4 }
+        let dx = (hash2(i, 67) - 0.5) * 66.0 + sin_f64(harm_ang(uq, spd, seed * 2.0)) * 8.5
         let dy_m = fract_f64(seed + uq * spd.to_f64() * 0.5)
         let mx = (491.0 + dx).to_i64()
         let my = (120.0 + dy_m * 185.0).to_i64()
         let hw = 10.0 + (my - 108).to_f64() * 0.25
         if abs_i64(mx - 491).to_f64() < hw - 2.0 && !(mx >= 497 && mx <= 510) {
             let edge_k = 1.0 - abs_i64(mx - 491).to_f64() / hw
-            let m_col: u32 = if edge_k > 0.45 && volt > 0.8 { 0xFFE6A8 } else { 0xD98254 }
-            dither_px2(mut dst, mx, my, m_col, (0.45 + edge_k * 0.50) * volt)
+            let m_col: u32 = if edge_k > 0.45 { 0xFFE6A8 } else { 0xD98254 }
+            dither_px2(mut dst, mx, my, m_col, (0.42 + edge_k * 0.45) * volt)
         }
     }
 
-    // 4. Light-reactive erratic moths (hover pauses + micro-darts, dark silhouette outside cone!)
-    let frame_idx = (uq * 100.0).to_i64()
+    // 4. Smooth continuous low-velocity moth orbits (< 1.0 px/frame max, ZERO teleporting!)
+    let frame_idx = (uq * 200.0).to_i64()
+    let a1 = harm_ang(uq, 1, 0.0)
+    let a2 = harm_ang(uq, 2, 0.12)
     for i in 0..3i64 {
-        let uh = step_u(u, 20) // hover anchor step (~0.4s hold)
-        let ka: i64 = if i == 0 { 2 } else if i == 1 { 3 } else { 1 }
-        let kb: i64 = if i == 0 { 3 } else if i == 1 { 5 } else { 4 }
-        let ph = i.to_f64() * 0.37
-        let dart = pulse_asym(uq * 2.0 + ph, 0.06, 0.14, 0.34)
-        let rad_x = 24.0 + i.to_f64() * 11.0 + dart * 12.0
-        let rad_y = 14.0 + i.to_f64() * 7.0
-        let ax = 491.0 + cos_f64(harm_ang(uh, ka, ph)) * rad_x + sin_f64(harm_ang(uq, kb, ph)) * 8.0
-        let ay = 109.0 + sin_f64(harm_ang(uh, kb, ph)) * rad_y + cos_f64(harm_ang(uq, ka, ph)) * 5.0
+        let ax: f64 = if i == 0 {
+            489.0 + sin_f64(a1) * 13.0
+        } else if i == 1 {
+            490.0 + cos_f64(harm_ang(uq, 1, 0.33)) * 18.5
+        } else {
+            487.0 + sin_f64(harm_ang(uq, 1, 0.67)) * 23.0
+        }
+        let ay: f64 = if i == 0 {
+            108.0 + sin_f64(a2) * 7.5
+        } else if i == 1 {
+            111.0 + sin_f64(harm_ang(uq, 1, 0.33)) * 10.0 + sin_f64(harm_ang(uq, 2, 0.20)) * 2.0
+        } else {
+            118.0 + cos_f64(harm_ang(uq, 1, 0.58)) * 12.5
+        }
         let mx = ax.to_i64()
         let my = ay.to_i64()
         let db = sqrt_f64((mx - 491).to_f64() * (mx - 491).to_f64() + (my - 107).to_f64() * (my - 107).to_f64())
-        let in_inner = db < 19.0 * volt
-        let in_cone = db < 36.0 * volt || (my > 108 && abs_i64(mx - 491).to_f64() < (10.0 + (my - 108).to_f64() * 0.25))
+        let in_inner = db < 18.5
+        let in_cone = db < 35.0 || (my > 108 && abs_i64(mx - 491).to_f64() < (10.0 + (my - 108).to_f64() * 0.25))
         let body_col: u32 = if in_inner { 0xFFF2C2 } else if in_cone { 0xD98254 } else { 0x24213B }
         let wing_col: u32 = if in_inner { 0xF7C97E } else if in_cone { 0x9E5258 } else { 0x352F52 }
-        let flap = ((frame_idx + i) % 2) == 0
+        let flap = ((frame_idx / 2 + i) % 3) != 0
         set_px(mut dst, mx, my, body_col)
         if flap {
             set_px(mut dst, mx - 1, my - 1, wing_col)
@@ -491,8 +510,8 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
         }
     }
 
-    // 5. Async valley lights twinkling across decoupled harmonics (1x, 2x, 3x, 5x)
-    let k_list: [i64; 4] = [1, 2, 3, 5]
+    // 5. Async valley lights twinkling calmly
+    let k_list: [i64; 4] = [2, 4, 6, 8]
     for i in 0..26i64 {
         let cx = 136 + ((i * 29 + (i * i) % 13) % 222)
         let cy = 244 + ((i * 11) % 30)
@@ -509,9 +528,10 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
         }
     }
 
-    // 6. Micro-event: tiny distant car headlight gliding along valley road once per 8.0s loop
-    if uq >= 0.14 && uq < 0.78 {
-        let pc = (uq - 0.14) / 0.64
+    // 6. Distant car headlight with quiet rest interval (16s GIF / 32s live cycle)
+    let hp = if live_mode { fract_f64(time_secs / 32.0) } else { uq }
+    if hp >= 0.18 && hp < 0.52 {
+        let pc = (hp - 0.18) / 0.34
         let cx = (176.0 + pc * 96.0).to_i64()
         let cy = (263.0 - pc * 5.0 + sin_f64(pc * PI) * 1.5).to_i64()
         if luma_px(get_px(base, cx, cy)) > 48.0 {
@@ -523,8 +543,8 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
         }
     }
 
-    // 7. Gentle traveling wind rustle on hilltop green grass tips (reading from `base`!)
-    let g_ang = harm_ang(uq, 2, 0.0)
+    // 7. Gentle traveling wind rustle on hilltop grass
+    let g_ang = harm_ang(uq, 4, 0.0)
     for y in 304..358i64 {
         for x in 6..312i64 {
             let wave = sin_f64(g_ang - x.to_f64() * 0.032)
@@ -540,19 +560,19 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
         }
     }
 
-    // 8. Right house window warm Bayer breath + decoupled twilight stars
-    let win_p = sin_f64(harm_ang(uq, 1, 0.25)) * 0.5 + 0.5
+    // 8. Right house window warm breath + twilight stars
+    let win_p = sin_f64(harm_ang(uq, 2, 0.25)) * 0.5 + 0.5
     for y in 192..240i64 {
         for x in 574..636i64 {
             let c = get_px(base, x, y)
             if ch_r(c) > 130 && ch_r(c) > ch_b(c) + 25 {
-                dither_tint_px(mut dst, x, y, 0xF7C97E, 0.16 + win_p * 0.24, 0.28)
+                dither_tint_px(mut dst, x, y, 0xF7C97E, 0.16 + win_p * 0.22, 0.26)
             }
         }
     }
     let sx: [i64; 5] = [306, 386, 446, 288, 352]
     let sy: [i64; 5] = [36, 82, 22, 128, 48]
-    let sk: [i64; 5] = [1, 2, 3, 1, 2]
+    let sk: [i64; 5] = [2, 4, 6, 2, 4]
     for i in 0..5 {
         let tw = sin_f64(harm_ang(uq, sk[i], i.to_f64() * 0.29)) * 0.5 + 0.5
         if tw > 0.66 {
@@ -564,9 +584,7 @@ fn anim_dusk(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bo
 }
 
 // =========================================================================
-// WORLD 3: MIDNIGHT (6lgq3l) — 3-layer parallax snow, beacon catch, wire sag
-// Palette (hue-shifted): snow #6E84A3 -> #9CB4D4 -> #DCEAF7,
-//                        beacon #7A1F34 -> #C93438 -> #F26B4E -> #FFB870 -> #FFE8C8
+// WORLD 3: MIDNIGHT — UNTOUCHED v1.3.0 craft (exact 2 x 8.0s loop inside 16s)
 // =========================================================================
 fn snow_tint_color(ix: i64, iy: i64, base_col: u32, beacon: f64) -> u32 {
     let dx = ix - 485
@@ -588,10 +606,10 @@ fn snow_tint_color(ix: i64, iy: i64, base_col: u32, beacon: f64) -> u32 {
     base_col
 }
 
-fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
+fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, deep_flow: bool, steps: i64) {
+    let half_steps: i64 = if steps / 2 < 8 { 8 } else { steps / 2 }
+    let uq = step_u(fract_f64(u * 2.0), half_steps)
 
-    // 1. Calm decoupled night stars (1x, 2x, 3x harmonics)
     let sx: [i64; 8] = [118, 184, 264, 342, 414, 526, 582, 216]
     let sy: [i64; 8] = [42, 72, 34, 56, 40, 62, 112, 134]
     let sk: [i64; 8] = [1, 2, 1, 3, 2, 3, 1, 2]
@@ -604,7 +622,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 2. Hanging power lines 1px catenary wind sway (strictly open sky spans, reading from `base`!)
     let sag_on = sin_f64(harm_ang(uq, 1, 0.18)) > 0.25
     if sag_on {
         for y in 66..166i64 {
@@ -624,7 +641,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 3. Realistic slow-rise, long ease-out utility pole beacon pulse (2x = 4.0s per cycle)
     let beacon = 0.12 + 0.88 * pulse_asym(uq * 2.0, 0.14, 0.22, 0.78)
     draw_bayer_halo(mut dst, 485, 125, 28, 1.0, 0x7A1F34, 0xF26B4E, 0.18 + beacon * 0.72)
     let core_col: u32 = if beacon > 0.72 { 0xFFE8C8 } else if beacon > 0.36 { 0xFFB870 } else { 0xC93438 }
@@ -632,7 +648,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
     set_px(mut dst, 484, 125, if beacon > 0.55 { 0xF26B4E } else { 0x7A1F34 })
     set_px(mut dst, 486, 125, if beacon > 0.55 { 0xF26B4E } else { 0x7A1F34 })
 
-    // Synchronized beacon glint on foreground pole collars & snowy cable bracket
     let glint_cov = clamp_f64(beacon * 0.75, 0.08, 0.78)
     for x in 460..499i64 {
         for y in [42i64, 43i64, 118i64, 119i64, 120i64, 237i64, 238i64] {
@@ -649,7 +664,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         }
     }
 
-    // 4. Async apartment windows + Bayer streetlamp cones
     for i in 0..7 {
         let wx: [i64; 7] = [114, 170, 222, 246, 266, 382, 560]
         let wy: [i64; 7] = [290, 290, 290, 338, 224, 298, 206]
@@ -671,8 +685,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
         draw_bayer_halo(mut dst, lamps[i], 314, 28, 0.9, 0x9E9688, 0xF2E6C8, lp * lp_boost)
     }
 
-    // 5. 3-Layer Parallax Snow with dynamic beacon & streetlamp light catch
-    // Layer 1: Far dust snow (46 flakes, 1x = 8.0s, occluded behind foreground pole & buildings)
     for i in 0..46i64 {
         let sy0 = hash2(i, 17)
         let sx0 = hash2(i, 31)
@@ -684,7 +696,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
             set_px(mut dst, x, y, col)
         }
     }
-    // Layer 2: Mid swaying flakes (30 flakes, 2x = 4.0s, occluded behind foreground pole)
     for i in 0..30i64 {
         let sy0 = hash2(i, 47)
         let sx0 = hash2(i, 59)
@@ -696,7 +707,6 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
             set_px(mut dst, x, y, col)
         }
     }
-    // Layer 3: Foreground angled 2px flakes (16/20 flakes, 3x vertical + 1x wind drift, crosses pole!)
     let fg_snow: i64 = if deep_flow { 20 } else { 16 }
     for i in 0..fg_snow {
         let sy0 = hash2(i, 61)
@@ -715,182 +725,270 @@ fn anim_midnight(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow
 }
 
 // =========================================================================
-// WORLD 4: PAYPHONE (oxzo55) — Stick-slip drops, 1px puddle ripples, V-splashes
-// Palette (hue-shifted): rain #3E6E78/#84BCC4/#C6ECEF, bulb #B87D4B/#E8BE7B/#FFF0C2,
-//                        neon #D9505C/#FF8A84, teal #246B6B/#52B8B2/#A8EBE4
+// WORLD 4: PAYPHONE — 3-plane surface-terminated perspective rain,
+// coupled V-splashes & 3:1 puddle ripples, calm natural booth light
 // =========================================================================
-fn anim_payphone(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
-
-    // 1. Moody warm-fluorescent hum with one brief double-dip flicker per 8.0s loop
-    let hum = sin_f64(harm_ang(uq, 5, 0.0)) * 0.04
-    let lp = if deep_flow {
-        0.98
-    } else if uq >= 0.72 && uq < 0.735 {
-        0.52
-    } else if uq >= 0.735 && uq < 0.75 {
-        0.96
-    } else if uq >= 0.75 && uq < 0.762 {
-        0.64
+fn payphone_hit_y(x_raw: i64, plane: i64, s_depth: f64) -> i64 {
+    if x_raw >= 514 {
+        232 + ((x_raw * 7) % 16)
+    } else if x_raw >= 415 && x_raw <= 509 {
+        if plane == 2 && s_depth > 0.42 {
+            318 + (s_depth * 34.0).to_i64()
+        } else {
+            72 + (x_raw % 4)
+        }
+    } else if plane <= 1 && x_raw >= 306 && x_raw <= 382 && s_depth < 0.56 {
+        197 + (x_raw - 306) / 6
+    } else if plane == 0 && x_raw >= 234 && x_raw <= 268 && s_depth < 0.45 {
+        166
+    } else if plane == 0 && x_raw >= 270 && x_raw <= 410 && s_depth < 0.25 {
+        96 + (410 - x_raw) / 5
+    } else if x_raw < 74 {
+        214 + (s_depth * 82.0).to_i64()
+    } else if plane == 0 {
+        178 + (s_depth * 68.0).to_i64()
+    } else if plane == 1 {
+        250 + (s_depth * 72.0).to_i64()
     } else {
-        0.92 + hum
+        314 + (s_depth * 40.0).to_i64()
     }
+}
 
-    draw_bayer_halo(mut dst, 466, 96, 62, 1.05, 0xB87D4B, 0xFFF0C2, 0.40 * lp)
-    draw_bayer_halo(mut dst, 464, 208, 52, 1.2, 0x246B6B, 0x52B8B2, 0.24 * lp)
+fn payphone_hit_is_water(x_raw: i64, plane: i64, s_depth: f64) -> bool {
+    if x_raw >= 514 || x_raw < 74 {
+        false
+    } else if x_raw >= 415 && x_raw <= 509 {
+        plane == 2 && s_depth > 0.42
+    } else if plane <= 1 && x_raw >= 306 && x_raw <= 382 && s_depth < 0.56 {
+        false
+    } else if plane == 0 && x_raw >= 234 && x_raw <= 268 && s_depth < 0.45 {
+        false
+    } else if plane == 0 && x_raw >= 270 && x_raw <= 410 && s_depth < 0.25 {
+        false
+    } else {
+        true
+    }
+}
 
-    // Wet glass frame vertical specular edge reflections synced to fluorescent bulb
+fn draw_puddle_ripple(mut dst: Vec<u32>, base: Vec<u32>, cx: i64, cy: i64, imp: f64) {
+    let under = get_px(base, cx, cy)
+    let is_neon = cx >= 296 && cx <= 354 && ch_r(under) > ch_g(under) + 12
+    let is_booth = cx >= 424 && cx <= 502 && cy >= 316
+    let inner_col: u32 = if is_neon { 0xF0928C } else if is_booth { 0xDEC088 } else { 0x7AB6BE }
+    let outer_col: u32 = if is_neon { 0xB85C62 } else if is_booth { 0x9C8460 } else { 0x3D6E7A }
+    if imp < 0.22 {
+        blend_px(mut dst, cx, cy, inner_col, 0.85)
+        blend_px(mut dst, cx - 1, cy, inner_col, 0.50)
+        blend_px(mut dst, cx + 1, cy, inner_col, 0.50)
+    } else if imp < 0.58 {
+        // Flattened 3:1 perspective ellipse (rx=4, ry=1)
+        blend_px(mut dst, cx - 4, cy, inner_col, 0.52)
+        blend_px(mut dst, cx + 4, cy, inner_col, 0.52)
+        blend_px(mut dst, cx - 3, cy, outer_col, 0.36)
+        blend_px(mut dst, cx + 3, cy, outer_col, 0.36)
+        for dx in -2..=2i64 {
+            blend_px(mut dst, cx + dx, cy - 1, inner_col, 0.44)
+            blend_px(mut dst, cx + dx, cy + 1, outer_col, 0.44)
+        }
+    } else if imp < 0.96 {
+        // Expanded fading 3:1 perspective ellipse (rx=7, ry=2)
+        let f = (0.96 - imp) / 0.38
+        let a = 0.34 * f
+        blend_px(mut dst, cx - 7, cy, outer_col, a)
+        blend_px(mut dst, cx + 7, cy, outer_col, a)
+        blend_px(mut dst, cx - 5, cy - 1, outer_col, a)
+        blend_px(mut dst, cx + 5, cy - 1, outer_col, a)
+        blend_px(mut dst, cx - 5, cy + 1, outer_col, a)
+        blend_px(mut dst, cx + 5, cy + 1, outer_col, a)
+        for dx in -2..=2i64 {
+            blend_px(mut dst, cx + dx, cy - 2, outer_col, a * 0.82)
+            blend_px(mut dst, cx + dx, cy + 2, outer_col, a * 0.82)
+        }
+    }
+}
+
+fn draw_surface_splash(mut dst: Vec<u32>, cx: i64, cy: i64, imp: f64) {
+    if imp < 0.28 {
+        blend_px(mut dst, cx, cy, 0xAEE2E6, 0.82)
+    } else if imp < 0.62 {
+        blend_px(mut dst, cx - 1, cy - 1, 0x84BCC4, 0.68)
+        blend_px(mut dst, cx + 1, cy - 1, 0x84BCC4, 0.68)
+        blend_px(mut dst, cx, cy, 0x4E828C, 0.45)
+    } else if imp < 0.92 {
+        let f = (0.92 - imp) / 0.30
+        blend_px(mut dst, cx - 2, cy, 0x467A85, 0.52 * f)
+        blend_px(mut dst, cx + 2, cy, 0x467A85, 0.52 * f)
+    }
+}
+
+fn draw_rain_plane(
+    mut dst: Vec<u32>,
+    base: Vec<u32>,
+    uq: f64,
+    plane: i64,
+    count: i64,
+    cycles: f64,
+    streak_len: i64,
+    seed_salt: i64,
+) {
+    let slant = 0.18
+    for i in 0..count {
+        let x_hit = 14 + (hash2(i, seed_salt) * 612.0).to_i64()
+        let s_depth = hash2(i, seed_salt + 17)
+        let seed_t = hash2(i, seed_salt + 31)
+        let y_hit = payphone_hit_y(x_hit, plane, s_depth)
+        let is_water = payphone_hit_is_water(x_hit, plane, s_depth)
+        let tl = fract_f64(seed_t + uq * cycles)
+        if tl < 0.74 {
+            let f = tl / 0.74
+            let y_head = (-16.0 + f * (y_hit + 16).to_f64()).to_i64()
+            for k in 0..streak_len {
+                let py = y_head - k
+                if py >= 0 && py <= y_hit {
+                    let px = x_hit + ((y_hit - py).to_f64() * slant).to_i64()
+                    // Keep booth glass clean from far/mid streaks
+                    let inside_booth = plane <= 1 && px >= 416 && px <= 508 && py > 75 && py < 312
+                    if !inside_booth {
+                        if plane == 0 {
+                            blend_px(mut dst, px, py, 0x2F5963, if k == 0 { 0.55 } else { 0.34 })
+                        } else if plane == 1 {
+                            let col: u32 = if k == 0 { 0x6AA6B0 } else if k < 4 { 0x3F727D } else { 0x264A54 }
+                            let alpha: f64 = if k == 0 { 0.72 } else if k < 4 { 0.50 } else { 0.28 }
+                            blend_px(mut dst, px, py, col, alpha)
+                        } else {
+                            let alpha: f64 = if k < 3 { 0.30 } else { 0.16 }
+                            blend_px(mut dst, px, py, 0x84BCC4, alpha)
+                        }
+                    }
+                }
+            }
+        } else {
+            let imp = (tl - 0.74) / 0.26
+            if is_water {
+                draw_puddle_ripple(mut dst, base, x_hit, y_hit, imp)
+            } else {
+                draw_surface_splash(mut dst, x_hit, y_hit, imp)
+            }
+        }
+    }
+}
+
+fn anim_payphone(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _time_secs: f64, mood: u64, steps: i64) {
+    let uq = step_u(u, steps)
+    let is_break = mood == 4
+
+    // 1. Calm steady natural booth lighting (heavy Bayer halos & double-dip strobe removed!)
+    let lp = 0.95 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.03
+
+    // Gentle specular edge glint on wet booth glass mullions only
     let edges: [i64; 5] = [423, 448, 452, 483, 497]
     for e in 0..5 {
         let ex = edges[e]
-        for y in 104..272i64 {
-            let e_col: u32 = if y < 176 { 0xFFF0C2 } else { 0x62C4BC }
-            dither_px(mut dst, ex, y, e_col, 0.34 * lp * (1.0 - (y - 104).to_f64() / 240.0))
+        for y in 108..268i64 {
+            let e_col: u32 = if y < 174 { 0xE8D8B0 } else { 0x5BA8A2 }
+            blend_px(mut dst, ex, y, e_col, 0.10 * lp * (1.0 - (y - 108).to_f64() / 220.0))
         }
     }
 
-    // 2. Horizontal 1px ripple distortion on wet asphalt/puddles (STRICTLY zero booth base warp!)
-    let rip_ang = harm_ang(uq, 2, 0.0)
-    // Left street wet road reflections (x: 74..398, y: 248..358)
+    // 2. Subtle horizontal 1px puddle reflection shimmer (strictly wet road & below concrete step)
+    let rip_ang = harm_ang(uq, 4, 0.0)
     for y in 248..358i64 {
-        let rx = (sin_f64(rip_ang + y.to_f64() * 0.48) * 1.45).to_i64()
+        let rx = (sin_f64(rip_ang + y.to_f64() * 0.48) * 1.25).to_i64()
         for x in 74..398i64 {
             let c = get_px(base, x, y)
             if luma_px(c) > 36.0 {
                 let shifted = get_px(base, clamp_i64(x + rx, 72, 400), y)
                 set_px(mut dst, x, y, shifted)
                 if x >= 306 && x <= 344 && ch_r(shifted) > ch_g(shifted) + 12 {
-                    let neon_cov = (sin_f64(rip_ang + y.to_f64() * 0.28) * 0.5 + 0.5) * 0.58
-                    dither_tint_px(mut dst, x, y, 0xFF8A84, neon_cov, 0.34)
+                    let neon_cov = (sin_f64(rip_ang + y.to_f64() * 0.28) * 0.5 + 0.5) * 0.38
+                    dither_tint_px(mut dst, x, y, 0xE8827E, neon_cov, 0.26)
                 }
             }
         }
     }
-    // Foreground booth puddle strictly BELOW concrete step (y >= 316!)
     for y in 316..358i64 {
-        let rx = (sin_f64(rip_ang + y.to_f64() * 0.52) * 1.45).to_i64()
+        let rx = (sin_f64(rip_ang + y.to_f64() * 0.52) * 1.25).to_i64()
         for x in 404..528i64 {
             let c = get_px(base, x, y)
             if luma_px(c) > 36.0 {
                 let shifted = get_px(base, clamp_i64(x + rx, 402, 530), y)
                 set_px(mut dst, x, y, shifted)
                 let wave = (sin_f64(rip_ang * 0.5 + y.to_f64() * 0.30) * 0.5 + 0.5) * lp
-                let p_col: u32 = if x >= 444 && x <= 488 && y <= 338 { 0xE8BE7B } else { 0x52B8B2 }
-                dither_tint_px(mut dst, x, y, p_col, wave * 0.44, 0.28)
+                let p_col: u32 = if x >= 444 && x <= 488 && y <= 338 { 0xD8B478 } else { 0x4CA8A2 }
+                dither_tint_px(mut dst, x, y, p_col, wave * 0.24, 0.22)
             }
         }
     }
 
-    // 3. Stick-slip condensation droplets on wet booth glass panes (avoiding person x: 466..482)
-    let drop_x: [i64; 9] = [427, 433, 439, 444, 454, 459, 486, 490, 494]
-    let drop_y: [i64; 9] = [118, 152, 134, 184, 126, 168, 140, 178, 114]
-    let drop_k: [i64; 9] = [1, 2, 1, 1, 2, 1, 1, 2, 1]
-    for i in 0..9 {
+    // 3. Calm stick-slip condensation droplets on wet booth glass panes
+    let drop_x: [i64; 7] = [427, 434, 442, 454, 459, 488, 494]
+    let drop_y: [i64; 7] = [118, 152, 134, 126, 168, 140, 114]
+    let drop_k: [i64; 7] = [2, 4, 2, 4, 2, 2, 4]
+    for i in 0..7 {
         let seed = hash2(i.to_i64(), 109)
         let tl = fract_f64(seed + uq * drop_k[i].to_f64())
-        let slip: f64 = if tl < 0.28 {
+        let slip: f64 = if tl < 0.30 {
             0.0
-        } else if tl < 0.36 {
-            smoothstep_f64((tl - 0.28) / 0.08) * 3.0
-        } else if tl < 0.62 {
+        } else if tl < 0.38 {
+            smoothstep_f64((tl - 0.30) / 0.08) * 3.0
+        } else if tl < 0.64 {
             3.0
-        } else if tl < 0.76 {
-            3.0 + smoothstep_f64((tl - 0.62) / 0.14) * 7.0
+        } else if tl < 0.78 {
+            3.0 + smoothstep_f64((tl - 0.64) / 0.14) * 7.0
         } else {
             10.0
         }
         let fade: f64 = if tl > 0.88 { (1.0 - tl) / 0.12 } else { 1.0 }
         let dx_i = drop_x[i]
         let dy_i = drop_y[i] + slip.to_i64()
-        let bead_col: u32 = if dy_i < 168 { 0xFFF0C2 } else { 0xA8EBE4 }
-        // Faint 1px wet trail above droplet during rapid slips
-        if (tl >= 0.28 && tl < 0.38) || (tl >= 0.62 && tl < 0.80) {
+        let bead_col: u32 = if dy_i < 168 { 0xE8D8B0 } else { 0x9AD8D2 }
+        if (tl >= 0.30 && tl < 0.40) || (tl >= 0.64 && tl < 0.82) {
             for t_off in 1..4i64 {
-                dither_px2(mut dst, dx_i, dy_i - t_off, 0x6FAAB2, 0.48 * fade)
+                dither_px2(mut dst, dx_i, dy_i - t_off, 0x5E969E, 0.36 * fade)
             }
         }
-        dither_px2(mut dst, dx_i, dy_i, bead_col, fade * clamp_f64(lp, 0.55, 1.0))
-        dither_px2(mut dst, dx_i, dy_i + 1, 0x0C1A1F, fade * 0.85)
+        dither_px2(mut dst, dx_i, dy_i, bead_col, fade * 0.78)
+        dither_px2(mut dst, dx_i, dy_i + 1, 0x0C1A1F, fade * 0.70)
     }
 
-    // 4. Distant overpass signal lights (decoupled Bayer halos)
+    // 4. Subtle distant overpass signal lights
     let lx: [i64; 4] = [322, 366, 114, 285]
     let ly: [i64; 4] = [86, 134, 112, 62]
-    let lc: [u32; 4] = [0xF57A54, 0xD9505C, 0xD9505C, 0xFFEAB8]
+    let lc: [u32; 4] = [0xD97254, 0xC44A54, 0xC44A54, 0xE8D8B0]
     for i in 0..4 {
-        let p = sin_f64(harm_ang(uq, if (i % 2) == 0 { 1 } else { 2 }, i.to_f64() * 0.27)) * 0.5 + 0.5
-        draw_bayer_halo(mut dst, lx[i], ly[i], 7, 1.0, lc[i], 0xFFF0C2, 0.25 + p * 0.45)
+        let p = sin_f64(harm_ang(uq, if (i % 2) == 0 { 2 } else { 4 }, i.to_f64() * 0.27)) * 0.5 + 0.5
+        draw_bayer_halo(mut dst, lx[i], ly[i], 5, 1.0, lc[i], 0xF0DFB8, 0.16 + p * 0.22)
     }
 
-    // 5. 2-Layer Crisp Diagonal Rain (2x far, 4x near)
-    for i in 0..68i64 {
-        let sy0 = hash2(i, 13)
-        let sx0 = hash2(i, 29)
-        let py = fract_f64(sy0 + uq * 2.0) * SCENE_H.to_f64()
-        let px = fract_f64(sx0 - (py * 0.16) / SCENE_W.to_f64()) * SCENE_W.to_f64()
-        let ix = px.to_i64()
-        let iy = py.to_i64()
-        if !(ix >= 418 && ix <= 502 && iy >= 76 && iy <= 280) {
-            set_px(mut dst, ix, iy, 0x3E6E78)
-            dither_px2(mut dst, ix, iy + 1, 0x3E6E78, 0.65)
-        }
-    }
-    let fg_rain: i64 = if deep_flow { 38 } else { 32 }
-    for i in 0..fg_rain {
-        let sy0 = hash2(i, 43)
-        let sx0 = hash2(i, 59)
-        let py = fract_f64(sy0 + uq * 4.0) * SCENE_H.to_f64()
-        let px = fract_f64(sx0 - (py * 0.20) / SCENE_W.to_f64()) * SCENE_W.to_f64()
-        let ix = px.to_i64()
-        let iy = py.to_i64()
-        set_px(mut dst, ix, iy, 0x84BCC4)
-        set_px(mut dst, ix, iy + 1, 0x84BCC4)
-        dither_px2(mut dst, ix - 1, iy + 2, 0x5B929C, 0.72)
-        dither_px2(mut dst, ix - 1, iy + 3, 0x3E6E78, 0.48)
-    }
-
-    // 6. 3-Frame V-Shaped Pixel Splashes (16 sites: roof, lower step, wet asphalt)
-    for i in 0..16i64 {
-        let spd: i64 = if (i % 3) == 0 { 4 } else { 2 }
-        let sl = fract_f64(hash2(i, 97) + uq * spd.to_f64())
-        let sx: i64 = if i < 5 {
-            420 + ((i * 19) % 78)
-        } else if i < 8 {
-            420 + (((i - 5) * 11) % 26)
-        } else {
-            110 + (((i - 8) * 53) % 410)
-        }
-        let sy: i64 = if i < 5 {
-            74
-        } else if i < 8 {
-            281
-        } else {
-            318 + (((i - 8) * 7) % 36)
-        }
-        if sl < 0.06 {
-            set_px(mut dst, sx, sy, 0xC6ECEF)
-        } else if sl < 0.14 {
-            set_px(mut dst, sx - 1, sy - 1, 0xC6ECEF)
-            set_px(mut dst, sx + 1, sy - 1, 0xC6ECEF)
-            set_px(mut dst, sx, sy, 0x6FAAB2)
-        } else if sl < 0.22 {
-            set_px(mut dst, sx - 2, sy - 1, 0x6FAAB2)
-            set_px(mut dst, sx + 2, sy - 1, 0x6FAAB2)
-        }
-    }
+    // 5. Calm 3-plane perspective rain obeying surfaces + coupled V-splashes & 3:1 puddle ripples
+    let c_far: i64 = if is_break { 20 } else { 26 }
+    let c_mid: i64 = if is_break { 18 } else { 24 }
+    let c_near: i64 = if is_break { 7 } else { 9 }
+    draw_rain_plane(mut dst, base, uq, 0, c_far, 4.0, 4, 13)
+    draw_rain_plane(mut dst, base, uq, 1, c_mid, 6.0, 7, 101)
+    draw_rain_plane(mut dst, base, uq, 2, c_near, 8.0, 10, 211)
 }
 
 // =========================================================================
-// WORLD 5: SHIRO (ymp23d) — 2-plane parallax mist, flap-glide flock, lantern
-// Palette (hue-shifted): far mist #7E98A6/#A8C0CA/#C8DCE2, mid mist #587482/#8CA6B2,
-//                        lantern #9E5224/#E89B48/#FFE49C, pennant #A6342E/#E0A85C
+// WORLD 5: SHIRO — Unlit serene misty mountain keep + quiet flock rest
 // =========================================================================
-fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: bool) {
-    let uq = step_u(u, 100)
-    let deep = if deep_flow { 1.22 } else { 1.0 }
+fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
+    let uq = step_u(u, steps)
+    let is_break = mood == 4
 
-    // 1. High-altitude cloud wisps drifting slowly across eastern sky (1x = 8.0s)
-    let scroll1 = uq * TAU
+    // 0. Neutralize baked warm yellow/orange keep window pixels (x: 264..284, y: 168..175)
+    for y in 168..176i64 {
+        for x in 264..285i64 {
+            let c = get_px(base, x, y)
+            if ch_r(c) > ch_b(c) + 22 {
+                let slate: u32 = if ((x + y) % 2) == 0 { 0x123E47 } else { 0x1A494B }
+                set_px(mut dst, x, y, slate)
+            }
+        }
+    }
+
+    // 1. High-altitude cloud wisps drifting slowly across eastern sky
+    let scroll1 = harm_ang(uq, 2, 0.0)
     for y in 20..76i64 {
         let vy = (y - 20).to_f64() / 56.0
         let venv = sin_f64(vy * PI)
@@ -898,12 +996,12 @@ fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: b
             let edge = clamp_f64((x - 370).to_f64() / 64.0, 0.0, 1.0)
             let n = sin_f64(x.to_f64() * 0.025 - scroll1 + sin_f64(y.to_f64() * 0.14) * 0.9) * 0.5 + 0.5
             if n > 0.62 {
-                dither_tint_px(mut dst, x, y, 0xB6CAD4, (n - 0.62) * 1.45 * venv * edge, 0.24)
+                dither_tint_px(mut dst, x, y, 0xB6CAD4, (n - 0.62) * 1.40 * venv * edge, 0.24)
             }
         }
     }
 
-    // 2. Mist Plane 1: Far valley & lake fog (1x slow rightwards scroll, behind dark pines)
+    // 2. Mist Plane 1: Far valley & lake fog
     let nc1 = cos_f64(scroll1) * 0.8
     let ns1 = sin_f64(scroll1) * 0.8
     for y in 126..235i64 {
@@ -916,15 +1014,15 @@ fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: b
                 let wave = sin_f64(x.to_f64() * 0.032 - scroll1 + sin_f64(y.to_f64() * 0.09) * 0.8) * 0.5 + 0.5
                 let n = wave * 0.55 + value_noise(x.to_f64() * 0.022 + nc1, y.to_f64() * 0.08 + ns1) * 0.45
                 if n > 0.48 {
-                    let cov = (n - 0.48) * 1.65 * venv * edge
+                    let cov = (n - 0.48) * 1.60 * venv * edge
                     dither_tint_px(mut dst, x, y, if n > 0.72 { 0xC8DCE2 } else { 0xA8C0CA }, cov, 0.34)
                 }
             }
         }
     }
 
-    // 3. Mist Plane 2: Mid-ground castle base mist (2x faster parallax scroll!)
-    let scroll2 = uq * 2.0 * TAU
+    // 3. Mist Plane 2: Mid-ground castle base mist (keep lights completely removed!)
+    let scroll2 = harm_ang(uq, 4, 0.0)
     let nc2 = cos_f64(scroll2) * 0.7
     let ns2 = sin_f64(scroll2) * 0.7
     for y in 196..254i64 {
@@ -938,44 +1036,15 @@ fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: b
                 let wave = sin_f64(x.to_f64() * 0.044 - scroll2 + cos_f64(y.to_f64() * 0.11) * 0.6) * 0.5 + 0.5
                 let n = wave * 0.60 + value_noise(x.to_f64() * 0.028 + nc2, y.to_f64() * 0.09 + ns2) * 0.40
                 if n > 0.44 {
-                    let cov = (n - 0.44) * 1.65 * venv * edge_l * edge_r
+                    let cov = (n - 0.44) * 1.60 * venv * edge_l * edge_r
                     dither_tint_px(mut dst, x, y, if n > 0.70 { 0xA8C0CA } else { 0x7E98A6 }, cov, 0.40)
                 }
             }
         }
     }
 
-    // 4. Keep shoji lantern flicker (2x + 5x + 7x candle draft harmonics)
-    let draft = sin_f64(harm_ang(uq, 2, 0.0)) * 0.45
-        + sin_f64(harm_ang(uq, 5, 0.3)) * 0.35
-        + cos_f64(harm_ang(uq, 7, 0.7)) * 0.20
-    let lp = clamp_f64((0.55 + draft * 0.36) * deep, 0.18, 1.0)
-    let l_col: u32 = if lp > 0.78 { 0xFFE49C } else if lp > 0.46 { 0xE89B48 } else { 0xB86B2B }
-    for y in 165..174i64 {
-        for x in 254..283i64 {
-            let c = get_px(base, x, y)
-            if ch_r(c) > ch_g(c) && ch_r(c) > ch_b(c) + 28 {
-                set_px(mut dst, x, y, l_col)
-            }
-        }
-    }
-    for y in 127..131i64 {
-        for x in 238..243i64 {
-            dither_tint_px(mut dst, x, y, l_col, 0.45 * lp, 0.55)
-        }
-    }
-    draw_bayer_halo(mut dst, 268, 168, 14, 1.3, 0x9E5224, 0xE89B48, 0.34 * lp)
-
-    // 5. Castle roof crimson-gold pennant rippling gently on 4x harmonic (325, 169..171)
-    let p_wave = sin_f64(harm_ang(uq, 4, 0.0))
-    let p_dy: i64 = if p_wave > 0.45 { -1 } else if p_wave < -0.45 { 1 } else { 0 }
-    set_px(mut dst, 325, 169, 0xA6342E)
-    set_px(mut dst, 326, 169, 0xA6342E)
-    set_px(mut dst, 327, 169 + p_dy, 0xE0A85C)
-    set_px(mut dst, 328, 169 + p_dy, 0xA6342E)
-
-    // Subtle 1px wind sway on outer mid-ground pine needle tips (reading from `base`!)
-    if sin_f64(harm_ang(uq, 2, 0.4)) > 0.48 {
+    // 4. Subtle 1px wind sway on outer mid-ground pine needle tips (unlit keep, zero pennant/lights)
+    if sin_f64(harm_ang(uq, 4, 0.4)) > 0.48 {
         for y in 112..184i64 {
             for x in 114..170i64 {
                 let c = get_px(base, x, y)
@@ -994,12 +1063,12 @@ fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: b
         }
     }
 
-    // 6. Mountain lake horizontal glints (2x & 3x harmonics, avoiding foreground pines)
+    // 5. Mountain lake horizontal glints
     for i in 0..14i64 {
         let lx = 466 + ((i * 39) % 162)
         let ly = 178 + ((i * 11) % 48)
         if luma_px(get_px(base, lx, ly)) > 95.0 {
-            let hk: i64 = if (i % 2) == 0 { 2 } else { 3 }
+            let hk: i64 = if (i % 2) == 0 { 4 } else { 6 }
             let tw = sin_f64(harm_ang(uq, hk, i.to_f64() * 0.21))
             if tw > 0.38 {
                 let len = 3 + (i % 4)
@@ -1012,44 +1081,82 @@ fn anim_shiro(base: Vec<u32>, mut dst: Vec<u32>, u: f64, _ang: f64, deep_flow: b
         }
     }
 
-    // 7. Natural flock of 6 birds (staggered flap-flap -> long glide hold + vertical bob)
-    let bird_col: u32 = 0x1D2B36
-    let off_y: [i64; 6] = [0, -10, 8, -16, 15, -4]
-    for i in 0..6 {
-        let seed = hash2(i.to_i64(), 37)
-        let prog = fract_f64(seed + uq)
-        let fade: f64 = if prog < 0.07 { prog / 0.07 } else if prog > 0.93 { (1.0 - prog) / 0.07 } else { 1.0 }
-        let wp = fract_f64(uq * 3.0 + i.to_f64() * 0.23)
-        let bx = (334.0 + prog * 300.0).to_i64()
-        let bob = sin_f64(harm_ang(uq, 1, i.to_f64() * 0.31)) * 3.5
-        let flap_lift: i64 = if wp < 0.36 { -1 } else { 0 }
-        let by = (78.0 + off_y[i].to_f64() + bob).to_i64() + flap_lift
-        if bx >= 334 && bx < SCENE_W.to_i64() - 4 && by >= 32 && by < 145 {
-            if luma_px(get_px(base, bx, by)) > 42.0 {
-                dither_px2(mut dst, bx, by, bird_col, fade)
-                if wp < 0.36 {
-                    let pose = ((wp / 0.09).to_i64()) % 4
-                    if pose == 0 || pose == 3 {
-                        dither_px2(mut dst, bx - 1, by - 1, bird_col, fade)
-                        dither_px2(mut dst, bx + 1, by - 1, bird_col, fade)
-                    } else if pose == 1 {
-                        dither_px2(mut dst, bx - 1, by, bird_col, fade)
-                        dither_px2(mut dst, bx + 1, by, bird_col, fade)
-                    } else {
-                        dither_px2(mut dst, bx - 1, by + 1, bird_col, fade)
-                        dither_px2(mut dst, bx + 1, by + 1, bird_col, fade)
-                    }
-                } else {
-                    // Long serene glide hold (64% of cycle)
-                    dither_px2(mut dst, bx - 1, by, bird_col, fade)
-                    dither_px2(mut dst, bx + 1, by, bird_col, fade)
-                    if i == 0 {
-                        dither_px2(mut dst, bx - 2, by + 1, bird_col, fade * 0.85)
-                        dither_px2(mut dst, bx + 2, by + 1, bird_col, fade * 0.85)
+    // 6. Natural flock of 6 birds with quiet misty stillness rest window
+    let hp = if live_mode { fract_f64(time_secs / 32.0) } else { uq }
+    let flock_active = !is_break && (if live_mode { hp >= 0.05 && hp < 0.40 } else { hp >= 0.06 && hp < 0.72 })
+    if flock_active {
+        let win_lo = if live_mode { 0.05 } else { 0.06 }
+        let win_span = if live_mode { 0.35 } else { 0.66 }
+        let base_prog = (hp - win_lo) / win_span
+        let bird_col: u32 = 0x1D2B36
+        let off_y: [i64; 6] = [0, -10, 8, -16, 15, -4]
+        let off_x: [f64; 6] = [0.0, -0.07, -0.14, -0.20, -0.26, -0.32]
+        for i in 0..6 {
+            let prog = base_prog * 1.32 + off_x[i]
+            if prog > 0.0 && prog < 1.0 {
+                let fade: f64 = if prog < 0.08 { prog / 0.08 } else if prog > 0.92 { (1.0 - prog) / 0.08 } else { 1.0 }
+                let wp = fract_f64(uq * 6.0 + i.to_f64() * 0.23)
+                let bx = (334.0 + prog * 300.0).to_i64()
+                let bob = sin_f64(harm_ang(uq, 2, i.to_f64() * 0.31)) * 3.5
+                let flap_lift: i64 = if wp < 0.36 { -1 } else { 0 }
+                let by = (78.0 + off_y[i].to_f64() + bob).to_i64() + flap_lift
+                if bx >= 334 && bx < SCENE_W.to_i64() - 4 && by >= 32 && by < 145 {
+                    if luma_px(get_px(base, bx, by)) > 42.0 {
+                        dither_px2(mut dst, bx, by, bird_col, fade)
+                        if wp < 0.36 {
+                            let pose = ((wp / 0.09).to_i64()) % 4
+                            if pose == 0 || pose == 3 {
+                                dither_px2(mut dst, bx - 1, by - 1, bird_col, fade)
+                                dither_px2(mut dst, bx + 1, by - 1, bird_col, fade)
+                            } else if pose == 1 {
+                                dither_px2(mut dst, bx - 1, by, bird_col, fade)
+                                dither_px2(mut dst, bx + 1, by, bird_col, fade)
+                            } else {
+                                dither_px2(mut dst, bx - 1, by + 1, bird_col, fade)
+                                dither_px2(mut dst, bx + 1, by + 1, bird_col, fade)
+                            }
+                        } else {
+                            dither_px2(mut dst, bx - 1, by, bird_col, fade)
+                            dither_px2(mut dst, bx + 1, by, bird_col, fade)
+                            if i == 0 {
+                                dither_px2(mut dst, bx - 2, by + 1, bird_col, fade * 0.85)
+                                dither_px2(mut dst, bx + 2, by + 1, bird_col, fade * 0.85)
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+pub fn render_world_frame_ex(
+    world_idx: u64,
+    base: Vec<u32>,
+    mut dst: Vec<u32>,
+    time_secs: f64,
+    mood: u64,
+    live_mode: bool,
+    eco_steps: i64,
+) {
+    for i in 0..base.len() {
+        dst[i] = base[i]
+    }
+    let steps: i64 = if eco_steps < 8 { 8 } else { eco_steps }
+    let u = fract_f64(time_secs / LOOP_SECS)
+    let w = world_idx % WORLD_COUNT
+    if w == 0 {
+        anim_campfire(base, mut dst, u, time_secs, mood, live_mode, steps)
+    } else if w == 1 {
+        anim_sakura(base, mut dst, u, time_secs, mood, live_mode, steps)
+    } else if w == 2 {
+        anim_dusk(base, mut dst, u, time_secs, mood, live_mode, steps)
+    } else if w == 3 {
+        anim_midnight(base, mut dst, u, mood == 2, steps)
+    } else if w == 4 {
+        anim_payphone(base, mut dst, u, time_secs, mood, steps)
+    } else {
+        anim_shiro(base, mut dst, u, time_secs, mood, live_mode, steps)
     }
 }
 
@@ -1060,23 +1167,5 @@ pub fn render_world_frame(
     time_secs: f64,
     deep_flow: bool,
 ) {
-    for i in 0..base.len() {
-        dst[i] = base[i]
-    }
-    let u = fract_f64(time_secs / LOOP_SECS)
-    let ang = u * TAU
-    let w = world_idx % WORLD_COUNT
-    if w == 0 {
-        anim_campfire(base, mut dst, u, ang, deep_flow)
-    } else if w == 1 {
-        anim_sakura(base, mut dst, u, ang, deep_flow)
-    } else if w == 2 {
-        anim_dusk(base, mut dst, u, ang, deep_flow)
-    } else if w == 3 {
-        anim_midnight(base, mut dst, u, ang, deep_flow)
-    } else if w == 4 {
-        anim_payphone(base, mut dst, u, ang, deep_flow)
-    } else {
-        anim_shiro(base, mut dst, u, ang, deep_flow)
-    }
+    render_world_frame_ex(world_idx, base, mut dst, time_secs, if deep_flow { 2 } else { 1 }, false, 200)
 }

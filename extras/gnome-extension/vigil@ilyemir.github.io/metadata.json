@@ -1,0 +1,16 @@
+{
+    "uuid": "vigil@ilyemir.github.io",
+    "name": "VIGIL Focus Timer",
+    "description": "Event-driven top-bar status indicator and quick controls for VIGIL (zero polling while offline).",
+    "version-name": "1.4.0",
+    "shell-version": [
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "50",
+        "51"
+    ],
+    "url": "https://github.com/ilyemir/vigil"
+}

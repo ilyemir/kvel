@@ -304,6 +304,33 @@ pub fn blur_rect(mut buf: Vec<u32>, x: i64, y: i64, w: i64, h: i64, radius: i64)
 }
 
 // Translucent frosted-glass panel with subtle 1px top specular highlight and hairline rim.
+// When eco_mode is true, skips the 2-pass blur and draws a crisp flat obsidian panel.
+pub fn frosted_panel_ex(
+    mut buf: Vec<u32>,
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+    tint: u32,
+    tint_alpha: f64,
+    radius: i64,
+    rim_alpha: f64,
+    eco_mode: bool,
+) {
+    if w <= 2 || h <= 2 {
+        return
+    }
+    let fill_a = if eco_mode {
+        clamp_f64(tint_alpha + 0.34, 0.72, 0.92)
+    } else {
+        blur_rect(mut buf, x, y, w, h, radius)
+        tint_alpha
+    }
+    fill_rect(mut buf, x, y, w, h, tint, fill_a)
+    draw_border(mut buf, x, y, w, h, 0xFFFFFF, rim_alpha * 0.42)
+    fill_rect(mut buf, x + 1, y, w - 2, 1, 0xFFFFFF, rim_alpha * 0.85)
+}
+
 pub fn frosted_panel(
     mut buf: Vec<u32>,
     x: i64,
@@ -315,26 +342,50 @@ pub fn frosted_panel(
     radius: i64,
     rim_alpha: f64,
 ) {
-    if w <= 2 || h <= 2 {
-        return
-    }
-    blur_rect(mut buf, x, y, w, h, radius)
-    fill_rect(mut buf, x, y, w, h, tint, tint_alpha)
-    // Soft translucent glass rim + brighter top edge highlight
-    draw_border(mut buf, x, y, w, h, 0xFFFFFF, rim_alpha * 0.42)
-    fill_rect(mut buf, x + 1, y, w - 2, 1, 0xFFFFFF, rim_alpha * 0.85)
+    frosted_panel_ex(mut buf, x, y, w, h, tint, tint_alpha, radius, rim_alpha, false)
 }
 
-// Gentle idle dimming + subtle vignette so the wallpaper shines immediately while blooming bright on focus.
-pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool) {
+// State-reactive atmosphere veil (mood: 0=IDLE, 1=FOCUS, 2=DEEP_FLOW, 3=PAUSED, 4=BREAK).
+pub fn apply_focus_atmosphere_ex(
+    mut buf: Vec<u32>,
+    focus_lit: f64,
+    mood: u64,
+    light_sky: bool,
+    eco_mode: bool,
+) {
     let k = clamp_f64(focus_lit, 0.0, 1.0)
     let inv = 1.0 - k
-    let base_dim = (if light_sky { 0.16 } else { 0.22 }) * inv
-    let vig_strength = (if light_sky { 0.12 } else { 0.20 }) * (0.20 + 0.80 * inv)
+    let is_break = mood == 4
+    let is_deep = mood == 2
+    let base_dim = (if light_sky { 0.16 } else { 0.22 }) * inv + (if is_break { 0.10 } else { 0.0 })
+    let vig_strength = (if light_sky { 0.12 } else { 0.20 }) * (0.20 + 0.80 * inv) + (if is_deep { 0.08 } else { 0.0 })
+    if eco_mode {
+        if base_dim < 0.01 {
+            return
+        }
+        let veil_e: u32 = if is_break { 0x091320 } else if light_sky { 0x0E131B } else { 0x050609 }
+        let a_i = clamp_i64((base_dim * 256.0).to_i64(), 0, 160).to_u32()
+        let oi_i = 256 - a_i
+        let vr = ch_r(veil_e) * a_i
+        let vg = ch_g(veil_e) * a_i
+        let vb = ch_b(veil_e) * a_i
+        let total = SCENE_W * SCENE_H
+        for i in 0..total {
+            let o = buf[i]
+            let r = (ch_r(o) * oi_i + vr) >> 8
+            let g = (ch_g(o) * oi_i + vg) >> 8
+            let b = (ch_b(o) * oi_i + vb) >> 8
+            buf[i] = rgb(r, g, b)
+        }
+        return
+    }
     if base_dim < 0.004 && vig_strength < 0.004 {
         return
     }
-    let veil: u32 = if light_sky { 0x0E131B } else { 0x050609 }
+    let veil: u32 = if is_break { 0x091320 }
+        else if is_deep && !light_sky { 0x0B0706 }
+        else if light_sky { 0x0E131B }
+        else { 0x050609 }
     let hw = SCENE_W.to_f64() * 0.5
     let hh = SCENE_H.to_f64() * 0.5
     for y in 0..SCENE_H.to_i64() {
@@ -356,6 +407,10 @@ pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool
             }
         }
     }
+}
+
+pub fn apply_focus_atmosphere(mut buf: Vec<u32>, focus_lit: f64, light_sky: bool) {
+    apply_focus_atmosphere_ex(mut buf, focus_lit, 0, light_sky, false)
 }
 
 // Strict palette ordered-dithering pixel writers (zero alpha smear).

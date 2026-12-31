@@ -2,6 +2,38 @@
 
 All notable changes to VIGIL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) per [AGENTS.md](AGENTS.md).
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- **State-Reactive Living Worlds (`IDLE` / `FOCUS` / `DEEP FLOW` / `PAUSED` / `BREAK`):** Smooth focus lighting veil, calm deep-flow sanctuary shift, gentle `0.5 Hz` breathing dot when paused, and cool twilight break tint paired with **Adaptive Audio Ducking** (ambient stems dip smoothly to `60%` during breaks).
+- **Non-Punitive Pomodoro Overflow:** When `25/5` or `50/10` reaches `00:00`, the completion bell rings once and counts up in `accent_alt` (`+MM:SS`) with a calm `BREAK` cue instead of breaking focus; pressing `B` or `DONE` logs every overflow second.
+- **Battery-Saver `ECO` Mode (`E` or top-right `ECO` button):** Persists in `~/.config/vigil_blood.ini`, skips blur passes for flat obsidian panels, uses integer-fast atmosphere tinting, drops idle rendering to `1.0 FPS` (`4.0 FPS` while interacting), and pauses all rendering (`0.0%` CPU) when hidden/unmapped via `MapNotify`/`UnmapNotify`/`VisibilityNotify`.
+- **14-Day Pixel Consistency Strip:** Crisp `14D` (`14G` in TR) heatmap row inside `Journal -> Sessions` backed by `day_hist=YYYYMMDD|secs`.
+- **Linux Top-Bar & CLI Ecosystem:**
+  - Native event-driven **GNOME Shell Top-Bar Extension** (`extras/gnome-extension/vigil@ilyemir.github.io`, GNOME 45–51, zero polling while offline) auto-installed by `install.sh`.
+  - Ready-to-use **Waybar module** (`extras/waybar/`) plus atomic `$XDG_RUNTIME_DIR/vigil-status.json` IPC, crash-safe `kill(pid, 0)` liveness checks, and zero-script `--waybar` / `--status` readers.
+  - Remote control IPC mailbox (`--toggle`, `--break`, `--done`, `--next-world`, `--eco-toggle`, `--show`) and full launch flags (`--world`, `--mode`, `--subject`, `--start`, `--zen`, `--fullscreen`, `--eco`, `--unmute`, `--lang`, `-v`, `-h`).
+  - X11 `_NET_WM_ICON` (16x16 ARGB ember icon), `_NET_WM_PID`, and non-blocking `notify-send` desktop notifications on timer thresholds.
+- **Audio Engine Polish (`c/platform_linux.c`):** `420ms` equal-power (`sin`/`cos`) stem crossfading synced to world dissolves, macro-offset (`43%` buffer length, zero Haas comb-filtering) stereo decorrelation, 4 low-passed tactile procedural micro-SFX (woody click, start tack, pause/distraction thud, harmonic fifth task chime), and on-demand PulseAudio idle sleep (`0.0%` audio CPU while muted).
+
+### Changed
+- **Study-App Breathing Room & Targeted World Fixes (`LOOP_SECS = 16.0s`, `32.0s` live rest cadence; Midnight kept untouched):**
+  - **Sakura:** Stop-and-go morning train (cubic ease-out glide → stationary mid-bridge pause → cubic ease-in departure → empty bridge stillness window).
+  - **Dusk:** Replaced jittery hover jumps with smooth continuous low-velocity Lissajous/ellipse moth orbits (`< 0.76 px/frame` max) and removed the harsh lamp voltage blink.
+  - **Payphone:** Rebuilt rain as a calm 3-plane surface-terminated perspective system (stopping on booth roof, hedges, guardrails, and wet asphalt) with coupled 3-frame V-splashes and reflection-tinted `3:1` elliptical puddle ripples; removed both heavy Bayer booth halos and the double-dip fluorescent strobe.
+  - **Shiro:** Removed all keep lantern/window flicker, neutralized baked warm pixels inside the castle gallery, removed the stray roof pennant specks, and gave the bird flock a serene misty rest window.
+  - **Campfire:** Removed the circular Bayer halo stamped inside the crescent moon so the moon stays crisp against the night sky.
+- **Turkish (`TR`) localization fixes:** Localized world-switch toast subtitles, `ECO` mode strings, `OVER` (`ASIM`), `14D` (`14G`), and Mixer footer shortcut hints.
+- **Regenerated visual showcases:** Lean `16.0s` world GIFs (`world-*.gif`, `214–569 KB`), curated `21.6s` `vigil-reel.gif` (`1.2 MB`, capturing Sakura's train glide/pause), and refreshed `v1.4.0` HUD screenshots showing `ECO` and the `14D` Sessions strip.
+
+### Fixed
+- **Critical New Year's Eve Streak Bug:** Replaced decimal `YYYYMMDD` subtraction (`gap > 70`) in `journal_rollover_day` with exact Howard Hinnant epoch-day math and separate `last_study_ymd` tracking so `2026-12-31 → 2027-01-01` preserves and increments streaks cleanly, and launching without studying never fakes a study day.
+- **Muted Ambient Silenced Pomodoro Bell:** Decoupled phase-completion `bell.pcm` playback from ambient mute so timers ring cleanly even when background stems are muted (silenced only at `0%` master volume).
+- **Audio Transient Collision:** Removed duplicate `click()` firing on the same frame as `bell()` when pressing `BREAK` / `DONE`, and replaced full ceremony bells on task check-offs with a quiet harmonic fifth micro-chime.
+
+### Removed
+- Purged `~1.5 MB` of unused legacy Rust-era files (`assets/audio/*.ogg`, `assets/fonts/*.ttf`, old `v0.2.0` screenshots, empty `src/`, and obsolete `scripts/install-windows.ps1`).
+
 ## [1.3.0] - 2026-12-31
 
 ### Changed

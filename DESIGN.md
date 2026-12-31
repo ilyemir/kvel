@@ -1,25 +1,29 @@
-# VIGIL Design Direction
+# VIGIL Design Direction (`v1.4.0`)
 
 ## Identity & Mood
-VIGIL is a lightweight cross-platform Rust study chronometer framed as a quiet HD pixel-art sanctuary. Each session sits inside one of five crisp `640x360` 16-bit pixel-art worlds (Knight, Cat, Night City, Station, Orbit) rendered at exact integer multiples (`1280x720` default = `2x`, `640x360` Zen = `1x`) with live pixel-locked subject animations.
+VIGIL is a minimalist, zero-bloat native Linux study timer framed as a quiet `640x360` pixel-art sanctuary written in **Blood (`v0.0.28`)** with a small C11 X11/PulseAudio host (`~570 KB` stripped binary). Every session sits inside one of six calm, seamlessly looping `16.0s` worlds rendered on strict integer pixels with `32.0s` live rest intervals so focal events breathe calmly instead of competing for peripheral attention.
 
-## Anti-Slop Design Decisions (R-31)
-- **Full-bleed canvas instead of dashboard boxes:** The HD pixel-art scene fills the viewport edge-to-edge. Heavy nested borders and stacked SaaS cards are removed so the artwork and clock breathe.
-- **One deliberate accent per world:** Each world derives its single accent directly from the primary light source in its pixel art (bonfire amber, desk-lamp honey, Night City yellow, commuter coral, orbital CRT teal). Neutral darks hold the chrome.
-- **Quiet lower-third focus anchor:** A smooth atmospheric scrim darkens only the top and bottom bands so the `Silkscreen Bold` clock and status line stay legible at WCAG AA+ contrast across all five worlds without opaque boxes covering the art.
-- **On-demand right slide-over drawer (`Tab`):** Study tasks, laps, 12-week heatmap, session history, subjects, knight rank, `EN / TR` language toggle, and a 6-channel procedural DSP sound mixer live behind a single clean drawer separated by whitespace and 1px horizontal rules.
-- **No decorative clutter:** Zero em dashes in UI copy (`R-02`), zero decorative emoji in buttons or headings (`R-04`), zero fake stats or buzzwords (`R-16`, `R-17`).
-- **Living subject motion with purpose:** The subjects themselves breathe, blink, sway, and react to clicks (`R-19`). Clicking the sleeping cat wakes it with a soft purr; clicking the campfire stokes sparks; switching worlds crossfades smoothly.
-
-## Typography
-- **Display Clock & Numeric Indices:** `Silkscreen Bold` (bundled SIL OFL). Crisp integer-grid legibility matching `640x360` HD pixel art.
-- **UI Labels & Localized Prose:** `Pixelify Sans` (bundled SIL OFL). Full English and Turkish diacritic coverage (`ğüşıöçĞÜŞİÖÇ`) matching the pixel world.
+## Anti-Slop Design Decisions
+- **Full-bleed canvas instead of dashboard boxes:** The pixel-art scene fills the viewport edge-to-edge. Controls live in a slim frosted top strip and razor-thin bottom bar that collapses into a tiny clock sliver during focus.
+- **Flat `ECO` fallback:** Battery-saver mode (`E`) replaces blur passes with sharp flat obsidian panels (`border: 1px` hairline) and integer-fast atmosphere tinting, dropping idle rendering to `1.0 FPS` (`0.0%` CPU when hidden).
+- **One deliberate accent per world:** Each world derives its accent directly from its focal light source (campfire ember, sakura coral, dusk amber, midnight gold, payphone cream, shiro brass). Neutral darks hold the chrome.
+- **Zero decorative clutter:** Zero emojis in UI copy, zero fake metrics, zero punitive gamification, zero glow borders.
+- **Crisp built-in `5x7` bitmap pixel font:** Exact integer alignment with `640x360` pixel art and full English/Turkish (`EN` / `TR`) labels.
 
 ## Worlds & Tokens
-| World | Chassis | Panel | Border | Text | Muted | Accent | Deep Flow |
-|---|---|---|---|---|---|---|---|
-| Knight (`knight`) | `#121114` | `#19181D` | `#34323B` | `#EDE5D6` | `#8B8477` | `#F09B36` | `#F7CE52` |
-| Cat (`cat`) | `#141110` | `#1D1917` | `#3A312C` | `#F0E8DA` | `#8E7F72` | `#E5A454` | `#F5CC6B` |
-| Night City (`cyberpunk`) | `#0B0C11` | `#12141D` | `#292E42` | `#E5E8F0` | `#767F99` | `#EBD634` | `#4CD4E3` |
-| Station (`station`) | `#10161B` | `#172027` | `#2E3E4A` | `#E6EFEA` | `#79909A` | `#D96A72` | `#F0C66B` |
-| Orbit (`orbit`) | `#0C1016` | `#131822` | `#2C374A` | `#E7EDF5` | `#7C8BA1` | `#5AC2C9` | `#EAB661` |
+| World | Slug | Accent | Deep Flow / Overflow | HUD Base | Light Sky |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Campfire | `campfire` | `#E85D3F` | `#F5B84C` | `#0E0C0C` | No |
+| Sakura | `sakura` | `#E88D88` | `#6F8BA0` | `#161B22` | Yes |
+| Dusk | `dusk` | `#F0A565` | `#E87DA0` | `#101424` | No |
+| Midnight | `midnight` | `#F0C886` | `#E06C62` | `#0B1018` | No |
+| Payphone | `payphone` | `#F0D89C` | `#58B8B0` | `#0A1013` | No |
+| Shiro | `shiro` | `#C9A66B` | `#7DB4B8` | `#0E1418` | No |
+
+## Audio Architecture
+- Four `44.1 kHz` CC0 / filtered PCM stems (`campfire`, `rain`, `wind`, `brown`) + `bell.pcm`.
+- `420ms` equal-power (`sin`/`cos`) stem crossfading synced directly to the `420ms` directional `8x8` Bayer wave dissolve.
+- Large macro-offset (`43%` of buffer length) stereo decorrelation for warm headphone space with zero comb-filtering.
+- Adaptive `60%` ambient ducking during breaks; phase-completion bell decoupled from ambient mute.
+- On-demand PulseAudio playback: closes/sleeps completely when silent (`0.0%` idle audio CPU).
+- Four low-passed (`~1.8 kHz`) tactile procedural micro-SFX (UI woody thock, start tack, pause/distraction thud, harmonic fifth task chime).

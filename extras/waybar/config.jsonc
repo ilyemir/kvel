@@ -1,0 +1,13 @@
+{
+    // Drop into ~/.config/waybar/config.jsonc inside your modules block:
+    "custom/vigil": {
+        "exec": "vigil --waybar",
+        "return-type": "json",
+        "interval": 1,
+        "format": "● {}",
+        "on-click": "vigil --toggle",
+        "on-click-right": "vigil --break",
+        "on-click-middle": "vigil --next-world",
+        "tooltip": true
+    }
+}

@@ -6,6 +6,7 @@ pub struct TimerState {
     // phase: 0=Idle, 1=Focus, 2=Break
     pub phase: u64
     pub running: bool
+    pub overflow: bool
     pub elapsed_ms: u64
     pub target_ms: u64
     pub distractions: u64
@@ -18,6 +19,7 @@ pub fn new_timer() -> TimerState {
         mode: 0,
         phase: 0,
         running: false,
+        overflow: false,
         elapsed_ms: 0,
         target_ms: 0,
         distractions: 0,
@@ -34,7 +36,23 @@ pub fn mode_label(mode: u64) -> str {
 }
 
 pub fn timer_is_deep_flow(t: TimerState) -> bool {
-    t.phase == 1 && t.running && t.elapsed_ms >= 25 * 60 * 1000
+    t.phase == 1 && t.running && (t.elapsed_ms >= 25 * 60 * 1000 || t.overflow)
+}
+
+// Mood state for state-reactive worlds & atmosphere:
+// 0=IDLE, 1=FOCUS, 2=DEEP_FLOW, 3=PAUSED, 4=BREAK
+pub fn timer_mood(t: TimerState) -> u64 {
+    if t.phase == 0 {
+        0
+    } else if t.phase == 2 {
+        4
+    } else if !t.running {
+        3
+    } else if timer_is_deep_flow(t) {
+        2
+    } else {
+        1
+    }
 }
 
 pub fn timer_toggle(mut t: TimerState) {
@@ -42,6 +60,7 @@ pub fn timer_toggle(mut t: TimerState) {
         t.phase = 1
         t.elapsed_ms = 0
         t.running = true
+        t.overflow = false
         t.target_ms = if t.mode == 1 { 25 * 60 * 1000 } else if t.mode == 2 { 50 * 60 * 1000 } else { 0 }
     } else {
         t.running = !t.running
@@ -52,6 +71,7 @@ pub fn timer_cycle_mode(mut t: TimerState) {
     t.mode = (t.mode + 1) % 4
     if t.phase == 0 {
         t.elapsed_ms = 0
+        t.overflow = false
         t.target_ms = if t.mode == 1 { 25 * 60 * 1000 } else if t.mode == 2 { 50 * 60 * 1000 } else { 0 }
     }
 }
@@ -74,6 +94,7 @@ pub fn timer_start_break(mut t: TimerState) -> u64 {
     }
     t.phase = 2
     t.running = true
+    t.overflow = false
     t.elapsed_ms = 0
     t.target_ms = break_ms
     focus_added
@@ -87,12 +108,13 @@ pub fn timer_finish(mut t: TimerState) -> u64 {
     }
     t.phase = 0
     t.running = false
+    t.overflow = false
     t.elapsed_ms = 0
     t.target_ms = 0
     added
 }
 
-// Returns true if a phase completed (play bell chime!).
+// Returns true once when a focus target reaches overflow or a break completes.
 pub fn timer_tick(mut t: TimerState, dt_ms: u64) -> bool {
     if !t.running || t.phase == 0 {
         return false
@@ -100,14 +122,19 @@ pub fn timer_tick(mut t: TimerState, dt_ms: u64) -> bool {
     t.elapsed_ms += dt_ms
     if t.target_ms > 0 && t.elapsed_ms >= t.target_ms {
         if t.phase == 1 {
-            let _ = timer_start_break(mut t)
+            if !t.overflow {
+                t.overflow = true
+                return true
+            }
+            return false
         } else {
             t.phase = 0
             t.running = false
+            t.overflow = false
             t.elapsed_ms = 0
             t.target_ms = 0
+            return true
         }
-        return true
     }
     false
 }
@@ -121,7 +148,9 @@ pub fn format_mmss(total_secs: u64) -> str {
 }
 
 pub fn timer_display_text(t: TimerState) -> str {
-    if t.phase == 2 && t.target_ms > t.elapsed_ms {
+    if t.phase == 1 && t.overflow && t.elapsed_ms >= t.target_ms {
+        "+${format_mmss((t.elapsed_ms - t.target_ms) / 1000)}"
+    } else if t.phase == 2 && t.target_ms > t.elapsed_ms {
         format_mmss((t.target_ms - t.elapsed_ms) / 1000)
     } else if (t.mode == 1 || t.mode == 2) && t.phase == 1 && t.target_ms > t.elapsed_ms {
         format_mmss((t.target_ms - t.elapsed_ms) / 1000)
@@ -135,10 +164,12 @@ pub fn timer_display_text(t: TimerState) -> str {
 }
 
 pub fn timer_progress(t: TimerState) -> f64 {
+    if t.overflow {
+        return 1.0
+    }
     if t.target_ms > 0 {
         clamp_f64(t.elapsed_ms.to_f64() / t.target_ms.to_f64(), 0.0, 1.0)
     } else {
-        // Flowmodoro / Stopwatch cycles visual ring gently over 25 min deep flow block
         let cycle: u64 = 25 * 60 * 1000
         clamp_f64((t.elapsed_ms % cycle).to_f64() / cycle.to_f64(), 0.0, 1.0)
     }

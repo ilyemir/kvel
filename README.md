@@ -5,7 +5,7 @@
 <h1 align="center">VIGIL</h1>
 
 <p align="center">
-  A minimalist pixel-art study timer and ambient focus desktop app written in <a href="https://github.com/anomalyco/blood">Blood</a> (~400 KB native Linux binary).
+  A minimalist pixel-art study timer and ambient focus desktop app written in <a href="https://github.com/anomalyco/blood">Blood</a> (~570 KB native Linux binary).
 </p>
 
 <p align="center">
@@ -21,64 +21,77 @@
 Launch VIGIL and choose your environment from the top bar (`1`–`6`), cycle your study mode (`Tab` or click the mode label), and pick what you're studying from the subject chip on the bottom bar.
 
 - **`FLOW`** — Flowmodoro: study as long as you stay in flow, enter **Deep Flow** after 25 min, and earn a `1:5` break automatically.
-- **`25/5`** & **`50/10`** — Classic Pomodoro countdown timers with automatic break chime.
+- **`25/5`** & **`50/10`** — Non-punitive Pomodoro timers: hitting `00:00` rings the bell and enters **Overflow (`+MM:SS`)** instead of interrupting your thought; press `B` or `DONE` to log every extra second.
 - **`STOP`** — Clean open-ended stopwatch.
 
 <p align="center">
   <img src="assets/screenshots/hud-idle.png" width="100%" alt="VIGIL launch screen with full-bleed wallpaper and compact bottom bar" />
 </p>
 
-### 2. Focus Without Clutter
+### 2. Focus Without Clutter (and Save Battery)
 
-Press **`Space`** (or click **`START`**) to begin. The scene brightens, the top bar fades out, and the bottom bar shrinks into a tiny clock sliver so your pixel-art wallpaper stays wide open. Move your mouse anytime to bring the controls back, press **`H`** to hide the HUD completely, or **`F` / `F11`** for fullscreen.
+Press **`Space`** (or click **`START`**) to begin. The scene lifts gently into full clarity, the top bar fades out, and the bottom bar shrinks into a slim clock sliver so your pixel-art wallpaper stays wide open.
+
+- **State-Reactive Worlds:** `IDLE` softly dims the viewport, `FLOW` opens full clarity, `DEEP FLOW` settles calmly with `accent_alt`, `PAUSED` breathes slowly, and `BREAK` shifts cool while ducking ambient audio to `60%`.
+- **Battery-Saver `ECO` Mode (`E` or top-right `ECO`):** Skips blur passes, drops idle rendering to `1.0 FPS` (`4.0 FPS` while interacting), and halts rendering (`0.0%` CPU) when hidden on another workspace.
+- Move your mouse anytime to reveal controls, press **`H`** for pure HUD-free wallpaper mode, or **`F` / `F11`** for fullscreen.
 
 <p align="center">
   <img src="assets/screenshots/hud-campfire.png" width="49%" alt="VIGIL unobstructed focus mode with slim bottom sliver" />
-  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura world with translucent frosted controls" />
+  <img src="assets/screenshots/hud-sakura.png" width="49%" alt="VIGIL Sakura world with train paused mid-bridge and ECO toggle" />
 </p>
 
 ### 3. Open the Study Journal (`J`)
 
-Press **`J`** (or click **`JOURNAL`**) to slide open the frosted right-side drawer:
+Press **`J`** (or click **`JOURNAL`**) to slide open the right-side drawer:
 
-- **Knight Rank & Daily Goal:** Earn XP from every focus session (`Lv.1 Ember Keeper` → `Lv.6 Arcane Sage`), track your streak and focus purity %, and adjust your daily goal in 30-minute steps (`-` / `+`).
+- **Knight Rank & Daily Goal:** Earn passive XP from focus time (`Lv.1 Ember Keeper` → `Lv.6 Arcane Sage`), track your epoch-day streak and focus purity %, and adjust your daily goal in 30-minute steps (`-` / `+`).
 - **Custom Subjects:** Click **`+ ADD`** to create your own subjects (up to 8, auto-colored), click any chip to select it, or click **`DEL`** to remove the selected one.
-- **Tasks Tab:** Click the input box (or press **`N`** from anywhere) to add session tasks, check them off with a chime, delete items, or clear completed ones.
-- **Sessions Tab:** Review your total study time and recent completed sessions with subject, mode, duration, and purity %.
-- **Mixer Tab:** Mix all four `44.1 kHz` ambient stems (`Campfire`, `Rain`, `Wind`, warm `Brown` noise) independently, or click **`WORLD`** to restore the current scene's preset.
+- **Tasks Tab:** Click the input box (or press **`N`** from anywhere) to add session tasks, check them off with a soft harmonic fifth chime, delete items, or clear completed ones.
+- **Sessions Tab:** Review your **14-day pixel consistency strip (`14D`)**, total study time, and recent completed sessions with subject, mode, duration, and purity %.
+- **Mixer Tab:** Mix all four `44.1 kHz` ambient stems (`Campfire`, `Rain`, `Wind`, warm `Brown` noise) independently with `420ms` equal-power crossfades and stereo decorrelation, or click **`WORLD`** to restore the current scene's preset. The phase-completion bell rings even while ambient audio is muted.
 
 <p align="center">
-  <img src="assets/screenshots/hud-journal.png" width="100%" alt="VIGIL frosted Journal drawer with Knight rank, custom subjects, and tasks" />
+  <img src="assets/screenshots/hud-journal.png" width="100%" alt="VIGIL Journal drawer with Knight rank, custom subjects, and 14-day consistency strip" />
 </p>
 
-### 4. Take Breaks & Finish
+### 4. GNOME Top Bar, Waybar & CLI Integration
 
-- Click **`BREAK`** (or press **`B`**) to ring the bell chime and start your earned break.
-- Click **`DONE`** to finish and save the session to your Journal history and streak (`~/.config/vigil_blood.ini`).
-- Click **`EN` / `TR`** (or press **`L`**) anytime to switch between English and Turkish.
+`install.sh` automatically installs an event-driven **GNOME Shell Top-Bar extension** (`vigil@ilyemir.github.io`, GNOME 45–51, zero polling while offline) and copies ready-to-use **Waybar** configs to `~/.local/share/vigil/waybar/`.
+
+```bash
+vigil --waybar          # Waybar JSON status (verifies PID liveness)
+vigil --status          # Compact tmux/Polybar status line
+vigil --toggle          # Start/pause running VIGIL (or launch & start)
+vigil --break           # Start break remotely
+vigil --done            # Finish & log session remotely
+vigil --next-world      # Cycle world remotely
+vigil --eco-toggle      # Toggle ECO battery-saver mode remotely
+vigil --world sakura --mode 25 --start --eco
+```
 
 ---
 
 ## All 6 Animated Worlds
 
-Every world loops seamlessly every `8.0s` (`12.5 FPS`, exact integer pixels) with a directional `8x8` Bayer wave-dissolve transition when switching scenes:
+Every world loops seamlessly every **`16.0s`** with quiet study-friendly rest intervals (`32.0s` macro cadence in live mode) and a directional `8x8` Bayer wave-dissolve transition synced to a `420ms` equal-power audio crossfade:
 
-**1. Campfire** — *Smoldering cliffside coals & drifting embers*
+**1. Campfire** — *Smoldering cliffside coals, clean crescent moon & drifting embers*
 ![Campfire](assets/screenshots/world-campfire.gif)
 
-**2. Sakura** — *Morning train over the bay & drifting petals*
+**2. Sakura** — *Stop-and-go morning train over the bay & drifting petals*
 ![Sakura](assets/screenshots/world-sakura.gif)
 
-**3. Dusk** — *Hilltop streetlamp, moths & valley lights*
+**3. Dusk** — *Hilltop streetlamp, smooth orbiting moths & valley lights*
 ![Dusk](assets/screenshots/world-dusk.gif)
 
 **4. Midnight** — *Quiet snowfall & utility pole beacon*
 ![Midnight](assets/screenshots/world-midnight.gif)
 
-**5. Payphone** — *Rainy booth & wet glass reflections*
+**5. Payphone** — *Calm rainy booth, surface-terminated rain & puddle ripples*
 ![Payphone](assets/screenshots/world-payphone.gif)
 
-**6. Shiro** — *Misty mountain keep & gliding flock*
+**6. Shiro** — *Unlit misty mountain keep & gliding flock*
 ![Shiro](assets/screenshots/world-shiro.gif)
 
 ---
@@ -87,15 +100,15 @@ Every world loops seamlessly every `8.0s` (`12.5 FPS`, exact integer pixels) wit
 
 ### Prebuilt Linux Release (Recommended)
 
-Download `vigil-v1.3.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
+Download `vigil-v1.4.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
 
 ```bash
-tar -xzf vigil-v1.3.0-linux-x86_64.tar.gz
-cd vigil-v1.3.0-linux-x86_64
+tar -xzf vigil-v1.4.0-linux-x86_64.tar.gz
+cd vigil-v1.4.0-linux-x86_64
 ./install.sh
 ```
 
-`install.sh` installs the binary, scenes, audio, icon, and application menu entry under `~/.local`, and asks whether you want a Desktop shortcut (`--desktop`, `--no-desktop`, and `--uninstall` are also supported).
+`install.sh` installs the binary, scenes, audio, Waybar snippet, icons, desktop launcher, and GNOME Shell top-bar extension (`--desktop`, `--no-desktop`, `--no-gnome-bar`, and `--uninstall` are supported).
 
 ### Build from Source
 
@@ -123,6 +136,7 @@ blood build -o vigil
 | `B` | Start earned break |
 | `J` | Open or close Journal drawer |
 | `N` | Jump straight into adding a task |
+| `E` | Toggle `ECO` battery-saver mode |
 | `H` | Toggle HUD-free wallpaper mode |
 | `M` / `+` / `-` | Toggle sound or adjust volume (scroll wheel also works) |
 | `D` | Log a distraction |

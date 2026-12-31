@@ -1,18 +1,6 @@
 namespace vigil
 
 // Single-source-of-truth action IDs shared between rendering and hit-testing.
-// 1..=6  -> select world (action - 1)
-// 10..19 -> core bar & top chrome actions
-// 20..21 -> daily goal -/+
-// 22..25 -> subject add/delete inline controls
-// 30..37 -> subject chips (action - 30)
-// 40..42 -> journal tabs (Tasks, Sessions, Mixer)
-// 45..47 -> task input, add, clear completed
-// 50..56 -> toggle task (action - 50)
-// 60..66 -> delete task (action - 60)
-// 70..73 -> mixer channel - (action - 70)
-// 80..83 -> mixer channel + (action - 80)
-// 85     -> mixer world preset reset
 pub const ACT_START: u64 = 10
 pub const ACT_BREAK: u64 = 11
 pub const ACT_DONE: u64 = 12
@@ -31,6 +19,7 @@ pub const ACT_SUBJ_ADD_TOGGLE: u64 = 22
 pub const ACT_SUBJ_DEL: u64 = 23
 pub const ACT_SUBJ_INPUT: u64 = 24
 pub const ACT_SUBJ_CONFIRM: u64 = 25
+pub const ACT_ECO: u64 = 26
 
 pub const ACT_SUBJ_BASE: u64 = 30
 
@@ -125,7 +114,7 @@ pub fn build_hud_boxes(
     adding_subject: bool,
     hud_hidden: bool,
 ) -> Vec<HitBox> {
-    let boxes = Vec.with_capacity<HitBox>(48)
+    let boxes = Vec.with_capacity<HitBox>(50)
     if hud_hidden {
         return boxes
     }
@@ -152,6 +141,12 @@ pub fn build_hud_boxes(
         rx -= jw
         boxes.push(HitBox { x: rx, y: 8, w: jw, h: 17, action: ACT_JOURNAL, label: j_lbl })
 
+        rx -= 6
+        let eco_lbl = if is_tr { "EKO" } else { "ECO" }
+        let ew = text_width(eco_lbl, 1) + 8
+        rx -= ew
+        boxes.push(HitBox { x: rx, y: 8, w: ew, h: 17, action: ACT_ECO, label: eco_lbl })
+
         rx -= 10
         let pw: i64 = 11
         rx -= pw
@@ -169,11 +164,12 @@ pub fn build_hud_boxes(
         boxes.push(HitBox { x: rx, y: 8, w: mw, h: 17, action: ACT_VOL_DOWN, label: "-" })
     }
 
-    // Bottom floating frosted bar (never in the center of the wallpaper)
     let br = hud_bar_rect(timer, show_chrome, journal_open)
     if !br.slim {
         let mode_lbl = if timer.phase == 2 {
             if is_tr { "MOLA" } else { "BREAK" }
+        } else if timer.overflow {
+            if is_tr { "ASIM" } else { "OVER" }
         } else if timer_is_deep_flow(timer) {
             "DEEP"
         } else if timer.phase == 1 && !timer.running {
@@ -205,13 +201,11 @@ pub fn build_hud_boxes(
         boxes.push(HitBox { x: fx, y: br.y + 4, w: w_fin, h: 20, action: ACT_DONE, label: fin_lbl })
     }
 
-    // Right-side frosted Journal Drawer controls
     if journal_open {
         boxes.push(HitBox { x: 608, y: 36, w: 16, h: 14, action: ACT_JOURNAL, label: "X" })
         boxes.push(HitBox { x: 590, y: 74, w: 14, h: 13, action: ACT_GOAL_DOWN, label: "-" })
         boxes.push(HitBox { x: 608, y: 74, w: 14, h: 13, action: ACT_GOAL_UP, label: "+" })
 
-        // Subjects header quick controls: + ADD / DEL
         let add_subj_lbl = if adding_subject {
             if is_tr { "VAZGEC" } else { "CANCEL" }
         } else {
@@ -221,7 +215,6 @@ pub fn build_hud_boxes(
         let del_subj_lbl = if is_tr { "SIL" } else { "DEL" }
         boxes.push(HitBox { x: 592, y: 98, w: 30, h: 13, action: ACT_SUBJ_DEL, label: del_subj_lbl })
 
-        // Row 1 of subject chips (up to 4 chips, 54px wide, 4px gap = 228px)
         let n_subj = journal.subjects.len()
         let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
         for s in 0..r1_n {
@@ -365,17 +358,23 @@ pub fn draw_hud(
     mix_w: f32,
     mix_b: f32,
     hud_hidden: bool,
+    toast_text: str,
     toast_alpha: f64,
     hover_x: i64,
     hover_y: i64,
+    today_ymd: u64,
+    pulse_on: bool,
 ) {
     if hud_hidden {
         return
     }
 
     let w = world_info(world_idx)
+    let eco = journal.eco_mode
     let deep = timer_is_deep_flow(timer)
-    let accent = if deep { w.accent_alt } else { w.accent }
+    let is_break = timer.phase == 2
+    let is_paused = timer.phase == 1 && !timer.running
+    let accent = if timer.overflow || deep { w.accent_alt } else if is_break { 0x7DB4B8 } else { w.accent }
     let fg: u32 = 0xF7F5F0
     let dim: u32 = 0xB8C0CC
     let glass_tint: u32 = 0x0A0C12
@@ -385,7 +384,7 @@ pub fn draw_hud(
 
     let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
 
-    // 1. Floating frosted top-left worlds & top-right utility strip
+    // 1. Floating top-left worlds & top-right utility strip
     if top_a > 0.05 {
         let min_lx: i64 = 640
         let max_lx: i64 = 0
@@ -404,23 +403,24 @@ pub fn draw_hud(
             }
         }
         if max_lx > min_lx {
-            frosted_panel(mut buf, min_lx - 4, 8, (max_lx - min_lx) + 8, 17, glass_tint, glass_a * top_a, 4, rim_a * top_a)
+            frosted_panel_ex(mut buf, min_lx - 4, 8, (max_lx - min_lx) + 8, 17, glass_tint, glass_a * top_a, 4, rim_a * top_a, eco)
         }
         if max_rx > min_rx {
-            frosted_panel(mut buf, min_rx - 4, 8, (max_rx - min_rx) + 8, 17, glass_tint, glass_a * top_a, 4, rim_a * top_a)
+            frosted_panel_ex(mut buf, min_rx - 4, 8, (max_rx - min_rx) + 8, 17, glass_tint, glass_a * top_a, 4, rim_a * top_a, eco)
         }
 
         for i in 0..boxes.len() {
             let b = boxes[i]
             if b.y < 30 {
-                if b.action == ACT_JOURNAL {
+                if b.action == ACT_ECO {
                     fill_rect(mut buf, b.x - 4, 12, 1, 9, 0xFFFFFF, 0.14 * top_a)
                 }
                 let is_world_active = b.action >= 1 && b.action <= WORLD_COUNT && (b.action - 1) == world_idx
                 let is_hover = inside(b, hover_x, hover_y)
                 let is_muted_btn = b.action == ACT_MUTE && muted
+                let is_eco_on = b.action == ACT_ECO && eco
                 let is_j_btn = b.action == ACT_JOURNAL && journal_open
-                let txt_col = if is_world_active || is_hover || is_j_btn {
+                let txt_col = if is_world_active || is_hover || is_j_btn || is_eco_on {
                     fg
                 } else if is_muted_btn {
                     0xF29999
@@ -431,6 +431,8 @@ pub fn draw_hud(
                 draw_text(mut buf, tx, b.y + 5, b.label, 1, txt_col, 0.96 * top_a, false)
                 if is_world_active || is_j_btn {
                     fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, accent, 0.96 * top_a)
+                } else if is_eco_on {
+                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, w.accent_alt, 0.96 * top_a)
                 } else if is_hover {
                     fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, fg, 0.55 * top_a)
                 }
@@ -438,32 +440,39 @@ pub fn draw_hud(
         }
     }
 
-    // 2. Subtle world-switch toast
+    // 2. Subtle world-switch / ECO toast
     if toast_alpha > 0.04 {
-        let cap = "${world_label(world_idx, is_tr)} - ${w.subtitle}"
+        let cap = if toast_text.len() > 0 {
+            toast_text
+        } else {
+            "${world_label(world_idx, is_tr)} - ${world_subtitle(world_idx, is_tr)}"
+        }
         let tw = text_width(cap, 1)
         let center_x: i64 = if journal_open { 192 } else { 320 }
         let tx = center_x - tw / 2
-        frosted_panel(mut buf, tx - 10, 34, tw + 20, 17, glass_tint, 0.40 * toast_alpha, 3, 0.14 * toast_alpha)
+        frosted_panel_ex(mut buf, tx - 10, 34, tw + 20, 17, glass_tint, 0.44 * toast_alpha, 3, 0.14 * toast_alpha, eco)
         draw_text(mut buf, tx, 39, cap, 1, fg, 0.94 * toast_alpha, false)
     }
 
-    // 3. Razor-thin bottom floating bar OR ultra-slim focus sliver
+    // 3. Bottom floating bar OR ultra-slim focus sliver
     let br = hud_bar_rect(timer, show_chrome, journal_open)
     let bar_alpha = if w.light_sky { 0.58 } else { 0.44 }
-    frosted_panel(mut buf, br.x, br.y, br.w, br.h, glass_tint, bar_alpha, 5, rim_a + 0.05)
+    frosted_panel_ex(mut buf, br.x, br.y, br.w, br.h, glass_tint, bar_alpha, 5, rim_a + 0.05, eco)
 
     let clock = timer_display_text(timer)
     if br.slim {
-        fill_rect(mut buf, br.x + 7, br.y + 9, 3, 3, accent, 0.98)
-        let m_lbl = if timer.phase == 2 {
+        let dot_a = if is_paused && !pulse_on { 0.25 } else { 0.98 }
+        fill_rect(mut buf, br.x + 7, br.y + 9, 3, 3, accent, dot_a)
+        let m_lbl = if is_break {
             if is_tr { "MOLA" } else { "BRK" }
+        } else if timer.overflow {
+            if is_tr { "ASIM" } else { "OVER" }
         } else {
             mode_label(timer.mode)
         }
         draw_text(mut buf, br.x + 14, br.y + 7, m_lbl, 1, accent, 0.92, false)
         let cw = text_width(clock, 2)
-        draw_text(mut buf, br.x + br.w - 8 - cw, br.y + 4, clock, 2, fg, 0.98, true)
+        draw_text(mut buf, br.x + br.w - 8 - cw, br.y + 4, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
         draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
     } else {
         fill_rect(mut buf, br.x + 46, br.y + 7, 1, 14, 0xFFFFFF, 0.14)
@@ -474,8 +483,10 @@ pub fn draw_hud(
         let cx = br.x + 170 - cw / 2
         if timer.running {
             fill_rect(mut buf, cx - 7, br.y + 12, 3, 3, accent, 0.98)
+        } else if is_paused {
+            fill_rect(mut buf, cx - 7, br.y + 12, 3, 3, dim, if pulse_on { 0.85 } else { 0.22 })
         }
-        draw_text(mut buf, cx, br.y + 6, clock, 2, fg, 0.98, true)
+        draw_text(mut buf, cx, br.y + 6, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
 
         draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
 
@@ -492,11 +503,14 @@ pub fn draw_hud(
             } else if b.action == ACT_START || b.action == ACT_BREAK || b.action == ACT_DONE {
                 let is_hover = inside(b, hover_x, hover_y)
                 let is_primary = b.action == ACT_START
+                let is_break_cue = b.action == ACT_BREAK && timer.overflow
                 let tw = text_width(b.label, 1)
                 let tx = b.x + (b.w - tw) / 2
-                draw_text(mut buf, tx, b.y + 6, b.label, 1, if is_primary || is_hover { fg } else { dim }, 0.96, false)
+                draw_text(mut buf, tx, b.y + 6, b.label, 1, if is_primary || is_break_cue || is_hover { fg } else { dim }, 0.96, false)
                 if is_primary {
                     fill_rect(mut buf, tx, b.y + 15, tw, 1, accent, 0.94)
+                } else if is_break_cue {
+                    fill_rect(mut buf, tx, b.y + 15, tw, 1, w.accent_alt, if pulse_on { 0.95 } else { 0.45 })
                 } else if is_hover {
                     fill_rect(mut buf, tx, b.y + 15, tw, 1, fg, 0.60)
                 }
@@ -504,9 +518,9 @@ pub fn draw_hud(
         }
     }
 
-    // 4. Right-Side Frosted Journal Drawer
+    // 4. Right-Side Journal Drawer
     if journal_open {
-        frosted_panel(mut buf, DRAWER_X, DRAWER_Y, DRAWER_W, DRAWER_H, glass_tint, 0.64, 6, 0.24)
+        frosted_panel_ex(mut buf, DRAWER_X, DRAWER_Y, DRAWER_W, DRAWER_H, glass_tint, 0.64, 6, 0.24, eco)
 
         let live_secs: u64 = if timer.phase == 1 { timer.elapsed_ms / 1000 } else { 0 }
         let total_secs = journal.total_focus_secs + live_secs
@@ -549,7 +563,6 @@ pub fn draw_hud(
 
         fill_rect(mut buf, DRAWER_IX, 95, DRAWER_IW, 1, 0xFFFFFF, 0.12)
 
-        // Subjects header with 1-click + ADD and DEL buttons
         draw_text(mut buf, DRAWER_IX, 101, if is_tr { "DERSLER" } else { "SUBJECTS" }, 1, dim, 0.90, false)
         let add_s_lbl = if adding_subject {
             if is_tr { "VAZGEC" } else { "CANCEL" }
@@ -566,7 +579,6 @@ pub fn draw_hud(
         let del_s_lbl = if is_tr { "SIL" } else { "DEL" }
         draw_text(mut buf, 592 + (30 - text_width(del_s_lbl, 1)) / 2, 101, del_s_lbl, 1, if can_del { fg } else { dim }, if can_del { 0.95 } else { 0.45 }, false)
 
-        // Row 1 subject chips (up to 4)
         let n_subj = journal.subjects.len()
         let active_s = if n_subj > 0 { journal.subject_idx % n_subj } else { 0 }
         let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
@@ -576,7 +588,6 @@ pub fn draw_hud(
             draw_subject_chip(mut buf, sx, 114, journal.subjects[s], s == active_s, hov, fg, dim)
         }
 
-        // Inline subject input OR Row 2 of chips
         if adding_subject {
             fill_rect(mut buf, DRAWER_IX, 133, 180, 16, 0x050608, 0.72)
             draw_border(mut buf, DRAWER_IX, 133, 180, 16, accent, 0.88)
@@ -679,17 +690,42 @@ pub fn draw_hud(
                 "TOTAL: ${format_duration_short(journal.total_focus_secs, false)}  SESS: ${journal.sessions_count}"
             }
             draw_text(mut buf, DRAWER_IX, body_y + 2, sum_line, 1, fg, 0.92, false)
-            fill_rect(mut buf, DRAWER_IX, body_y + 14, DRAWER_IW, 1, 0xFFFFFF, 0.10)
 
+            // 14-Day Pixel Consistency Strip (13 days ago on left -> today on right)
+            let strip_y = body_y + 15
+            draw_text(mut buf, DRAWER_IX, strip_y + 1, if is_tr { "14G" } else { "14D" }, 1, dim, 0.88, false)
+            for d in 0..14u64 {
+                let days_ago = 13 - d
+                let d_secs = journal_day_secs_ago(journal, today_ymd, days_ago) + (if days_ago == 0 { live_secs } else { 0 })
+                let sx = DRAWER_IX + 26 + d.to_i64() * 14
+                let cell_a: f64 = if d_secs == 0 {
+                    0.55
+                } else if d_secs < 1800 {
+                    0.28
+                } else if d_secs < goal_secs {
+                    0.58
+                } else {
+                    0.95
+                }
+                let cell_col: u32 = if d_secs == 0 { 0x050608 } else { accent }
+                fill_rect(mut buf, sx, strip_y, 12, 8, cell_col, cell_a)
+                draw_border(mut buf, sx, strip_y, 12, 8, 0xFFFFFF, if d == 13 { 0.48 } else { 0.14 })
+                if d_secs >= goal_secs && goal_secs > 0 {
+                    fill_rect(mut buf, sx + 1, strip_y + 1, 10, 1, w.accent_alt, 0.90)
+                }
+            }
+            fill_rect(mut buf, DRAWER_IX, body_y + 28, DRAWER_IW, 1, 0xFFFFFF, 0.10)
+
+            let list_y0 = body_y + 34
             if journal.history.len() == 0 {
-                draw_text(mut buf, DRAWER_IX, body_y + 28, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.80, false)
+                draw_text(mut buf, DRAWER_IX, list_y0 + 12, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.80, false)
             } else {
                 let n = journal.history.len()
-                let cap: u64 = if extra > 0 { 7 } else { 8 }
+                let cap: u64 = if extra > 0 { 6 } else { 7 }
                 let show_n: u64 = if n > cap { cap } else { n }
                 for k in 0..show_n {
                     let s = journal.history[n - 1 - k]
-                    let ry = body_y + 21 + k.to_i64() * 20
+                    let ry = list_y0 + k.to_i64() * 19
                     let scol = s.subj_color
                     fill_rect(mut buf, DRAWER_IX, ry + 5, 4, 4, scol, 0.98)
                     draw_text(mut buf, DRAWER_IX + 9, ry + 3, s.subj_name, 1, fg, 0.94, false)
@@ -751,8 +787,13 @@ pub fn draw_hud(
                 if is_tr { "ANA SES: %$volume_pct" } else { "MASTER: $volume_pct%" }
             }
             draw_text(mut buf, DRAWER_IX, 300, mv_line, 1, fg, 0.92, false)
-            draw_text(mut buf, DRAWER_IX, 315, "SPACE: RUN  H: HIDE HUD", 1, dim, 0.80, false)
-            draw_text(mut buf, DRAWER_IX, 327, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.80, false)
+            if is_tr {
+                draw_text(mut buf, DRAWER_IX, 315, "BOSLUK: BASLAT  E: EKO  H: GIZLE", 1, dim, 0.80, false)
+                draw_text(mut buf, DRAWER_IX, 327, "J: GUNLUK  N: GOREV  F: TAM EKRAN", 1, dim, 0.80, false)
+            } else {
+                draw_text(mut buf, DRAWER_IX, 315, "SPACE: RUN  E: ECO  H: HIDE HUD", 1, dim, 0.80, false)
+                draw_text(mut buf, DRAWER_IX, 327, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.80, false)
+            }
         }
     }
 }

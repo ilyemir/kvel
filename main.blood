@@ -3,18 +3,34 @@ namespace vigil
 extern service Platform {
     fn vigil_audio_init() -> i32 = "vigil_audio_init"
     fn vigil_audio_shutdown() = "vigil_audio_shutdown"
-    fn vigil_audio_set_levels(campfire: f32, rain: f32, wind: f32, brown: f32, master: f32, muted: i32) = "vigil_audio_set_levels"
+    fn vigil_audio_set_levels(campfire: f32, rain: f32, wind: f32, brown: f32, master: f32, muted: i32, duck: f32) = "vigil_audio_set_levels"
     fn vigil_audio_bell() = "vigil_audio_bell"
+    fn vigil_audio_sfx(kind: i32) = "vigil_audio_sfx"
     fn vigil_audio_click() = "vigil_audio_click"
     fn vigil_win_open(w: i32, h: i32) -> i32 = "vigil_win_open"
     fn vigil_win_close() = "vigil_win_close"
     fn vigil_win_set_fullscreen(enable: i32) = "vigil_win_set_fullscreen"
     fn vigil_win_toggle_fullscreen() = "vigil_win_toggle_fullscreen"
+    fn vigil_win_is_visible() -> i32 = "vigil_win_is_visible"
+    fn vigil_win_take_expose() -> i32 = "vigil_win_take_expose"
     fn vigil_win_poll_event() -> u32 = "vigil_win_poll_event"
-    fn vigil_win_present(pixels: [u32], count: u64) = "vigil_win_present"
+    fn vigil_win_present(pixels: [u32]) = "vigil_win_present"
+    fn vigil_status_write(json: [u8]) = "vigil_status_write"
+    fn vigil_status_clear() = "vigil_status_clear"
+    fn vigil_get_pid() -> i32 = "vigil_get_pid"
+    fn vigil_ipc_poll_cmd() -> i32 = "vigil_ipc_poll_cmd"
+    fn vigil_ipc_send_cmd(cmd: i32) -> i32 = "vigil_ipc_send_cmd"
+    fn vigil_cli_print_status(waybar_json: i32) -> i32 = "vigil_cli_print_status"
+    fn vigil_notify(title: [u8], body: [u8]) = "vigil_notify"
     fn vigil_sleep_ms(ms: i32) = "vigil_sleep_ms"
     fn vigil_now_ms() -> u64 = "vigil_now_ms"
     fn vigil_today_ymd() -> u64 = "vigil_today_ymd"
+}
+
+fn str_to_vec_u8(s: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    b.push_str(s)
+    std.bytes.Bytes.into_vec(move b)
 }
 
 fn prefs_path() -> str needs { std.sys.Env } {
@@ -22,10 +38,50 @@ fn prefs_path() -> str needs { std.sys.Env } {
     "$home/.config/vigil_blood.ini"
 }
 
-fn push_mixer_audio(mc: f32, mr: f32, mw: f32, mb: f32, volume_pct: u64, muted: bool) needs { Platform } {
+fn push_mixer_audio(mc: f32, mr: f32, mw: f32, mb: f32, volume_pct: u64, muted: bool, is_break: bool) needs { Platform } {
     let master = (volume_pct.to_f64() / 100.0).to_f32()
     let m: i32 = if muted { 1 } else { 0 }
-    Platform.vigil_audio_set_levels(mc, mr, mw, mb, master, m)
+    let duck: f32 = if is_break { 0.60 } else { 1.0 }
+    Platform.vigil_audio_set_levels(mc, mr, mw, mb, master, m, duck)
+}
+
+fn send_notify(title: str, body: str) needs { Platform } {
+    let tv = str_to_vec_u8(title)
+    let bv = str_to_vec_u8(body)
+    Platform.vigil_notify(tv.view_of(), bv.view_of())
+}
+
+fn state_slug(t: TimerState) -> str {
+    if t.phase == 0 { "idle" }
+    else if t.phase == 2 { "break" }
+    else if !t.running { "paused" }
+    else if t.overflow { "overflow" }
+    else if timer_is_deep_flow(t) { "deep_flow" }
+    else { "focus" }
+}
+
+fn publish_status(
+    pid: i32,
+    t: TimerState,
+    j: JournalData,
+    world_idx: u64,
+    is_tr: bool,
+) needs { Platform } {
+    let live_secs: u64 = if t.phase == 1 { t.elapsed_ms / 1000 } else { 0 }
+    let today_s = j.today_focus_secs + live_secs
+    let goal_s = j.daily_goal_mins * 60
+    let st = state_slug(t)
+    let ml = mode_label(t.mode)
+    let wn = world_label(world_idx, is_tr)
+    let sn = active_subject_name(j)
+    let disp = timer_display_text(t)
+    let elapsed_s = t.elapsed_ms / 1000
+    let target_s = t.target_ms / 1000
+    let prog = (timer_progress(t) * 100.0).to_u64()
+    let eco_s = if j.eco_mode { "true" } else { "false" }
+    let json = "{\"pid\":$pid,\"state\":\"$st\",\"mode\":\"$ml\",\"world\":\"$wn\",\"subject\":\"$sn\",\"display\":\"$disp\",\"elapsed_secs\":$elapsed_s,\"target_secs\":$target_s,\"progress\":$prog,\"today_secs\":$today_s,\"goal_secs\":$goal_s,\"streak\":${j.streak_days},\"eco\":$eco_s}\n"
+    let jv = str_to_vec_u8(json)
+    Platform.vigil_status_write(jv.view_of())
 }
 
 fn clamp_f32_unit(v: f32) -> f32 {
@@ -68,8 +124,8 @@ fn write_rgb_file(path: str, buf: Vec<u32>) needs { std.sys.Fs } fails { std.sys
 
 fn export_gif_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/tmp/vigil_blood_frames")?
-    // 100 frames at 12.5 FPS (8 cs integer GIF delay) = exact 8.000s seamless loop.
-    let frames: u64 = 100
+    // 200 frames at 12.5 FPS (8 cs integer GIF delay) = exact 16.000s seamless loop.
+    let frames: u64 = 200
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
     for w_idx in 0..WORLD_COUNT {
@@ -83,7 +139,7 @@ fn export_gif_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fail
             let num = if f < 10 { "00$f" } else if f < 100 { "0$f" } else { "$f" }
             write_rgb_file("$dir/f_$num.rgb", dst)?
         }
-        std.sys.Stdio.write_out("exported ${w.slug} ($frames frames @ 12.5fps)\n")?
+        std.sys.Stdio.write_out("exported ${w.slug} ($frames frames @ 12.5fps = 16.0s)\n")?
     }
 }
 
@@ -99,7 +155,7 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
     let s4 = load_scene_rgb(world_scene_path(4))
     let s5 = load_scene_rgb(world_scene_path(5))
 
-    let seg_frames: u64 = 40   // 3.2s per world at 12.5 FPS
+    let seg_frames: u64 = 45   // 3.6s per world at 12.5 FPS (21.6s total)
     let trans_frames: u64 = 6  // 480ms directional Bayer wave-dissolve
     let out_idx: u64 = 0
     for w_idx in 0..WORLD_COUNT {
@@ -117,13 +173,16 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
             else if next_w == 4 { s4 }
             else { s5 }
 
+        // Curated slice offset: start Sakura at 3.2s so the 3.6s clip catches train glide -> mid-bridge pause!
+        let off_cur: f64 = if w_idx == 1 { 3.2 } else if w_idx == 0 { 2.8 } else { 0.48 }
+        let off_next: f64 = if next_w == 1 { 2.72 } else if next_w == 0 { 2.32 } else { 0.0 }
+
         for lf in 0..seg_frames {
-            // World enters smoothly at t = 0.48s after finishing its 6-frame fade-in (0.00..0.40s)
-            let t_cur = (trans_frames + lf).to_f64() * 0.08
+            let t_cur = off_cur + lf.to_f64() * 0.08
             render_world_frame(w_idx, base_cur, mut dst_cur, t_cur, false)
             if lf >= seg_frames - trans_frames {
                 let tf = lf - (seg_frames - trans_frames)
-                let t_next = tf.to_f64() * 0.08
+                let t_next = off_next + tf.to_f64() * 0.08
                 let prog = (tf.to_f64() + 1.0) / (trans_frames.to_f64() + 1.0)
                 render_world_frame(next_w, base_next, mut dst_next, t_next, false)
                 for y in 0..SCENE_H.to_i64() {
@@ -140,60 +199,113 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
             out_idx += 1
         }
     }
-    std.sys.Stdio.write_out("exported reel ($out_idx frames @ 12.5fps)\n")?
+    std.sys.Stdio.write_out("exported reel ($out_idx frames @ 12.5fps = 21.6s)\n")?
 }
 
 fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
+    let today: u64 = 20261231
     let j = default_journal()
     j.daily_goal_mins = 180
-    j.today_focus_secs = 2700
     j.total_focus_secs = 25200
-    j.sessions_count = 6
-    j.streak_days = 4
     j.subject_idx = 1
     let _ = journal_add_subject(mut j, "BLM2067")
     j.subject_idx = 5
+    // Populate realistic 14-day consistency strip
+    let demo_days: [u64; 10] = [20261219, 20261220, 20261222, 20261223, 20261224, 20261226, 20261227, 20261228, 20261229, 20261230]
+    let demo_secs: [u64; 10] = [1500, 7200, 11400, 4800, 10800, 1200, 6600, 11200, 5400, 9600]
+    for i in 0..10 {
+        j.day_hist.push(DayRecord { ymd: demo_days[i], secs: demo_secs[i] })
+    }
+    j.last_day_ymd = today
+    j.last_study_ymd = 20261230
+    j.streak_days = 5
+    j.today_focus_secs = 2700
+    j.day_hist.push(DayRecord { ymd: today, secs: 2700 })
+    j.sessions_count = 6
     let _ = journal_add_task(mut j, "Finish calculus set")
     let _ = journal_add_task(mut j, "Review linked lists")
     let _ = journal_toggle_task(mut j, 1)
     let _ = journal_add_task(mut j, "Read chapter 4 notes")
     j.history.push(SessionEntry { subj_name: "MATH", subj_color: 0xE08A3C, mode: 0, duration_secs: 2400, purity: 96 })
     j.history.push(SessionEntry { subj_name: "BLM2067", subj_color: 0xDF5A49, mode: 2, duration_secs: 3000, purity: 100 })
+    j.history.push(SessionEntry { subj_name: "ALGO", subj_color: 0x8EC07C, mode: 1, duration_secs: 1500, purity: 100 })
 
-    // 1. Idle Campfire: full-bleed unobstructed wallpaper + sleek bottom bar
+    // 1. Idle Campfire (clean moon!)
     let t_idle = new_timer()
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
-    apply_focus_atmosphere(mut dst, 0.0, false)
-    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
-    write_rgb_file("/tmp/vigil_v11_idle_campfire.rgb", dst)?
+    apply_focus_atmosphere_ex(mut dst, 0.0, 0, false, false)
+    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true)
+    write_rgb_file("/tmp/vigil_v14_idle_campfire.rgb", dst)?
 
-    // 2. Active Campfire: >99% bright pure wallpaper + tiny bottom sliver
+    // 2. Active Campfire: pure wallpaper + tiny bottom sliver
     let t_run = new_timer()
     t_run.phase = 1
     t_run.running = true
     t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
     render_world_frame(0, b0, mut dst, 2.0, false)
-    apply_focus_atmosphere(mut dst, 1.0, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, 0.0, -1, -1)
-    write_rgb_file("/tmp/vigil_v11_active_campfire.rgb", dst)?
+    apply_focus_atmosphere_ex(mut dst, 1.0, 1, false, false)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true)
+    write_rgb_file("/tmp/vigil_v14_active_campfire.rgb", dst)?
 
-    // 3. Active Sakura: bright morning bay + full bottom bar visible on hover
+    // 3. Active Sakura: train paused mid-bridge!
     let b1 = load_scene_rgb(world_scene_path(1))
-    render_world_frame(1, b1, mut dst, 2.0, false)
-    apply_focus_atmosphere(mut dst, 1.0, true)
-    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, 0.0, 420, 336)
-    write_rgb_file("/tmp/vigil_v11_active_sakura.rgb", dst)?
+    render_world_frame(1, b1, mut dst, 5.5, false)
+    apply_focus_atmosphere_ex(mut dst, 1.0, 1, true, false)
+    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, "", 0.0, 420, 336, today, true)
+    write_rgb_file("/tmp/vigil_v14_active_sakura.rgb", dst)?
 
-    // 4. Campfire + Right-Side Frosted Journal Drawer (custom subjects + Tasks tab)
+    // 4. Campfire + Frosted Journal Drawer (Sessions tab showing 14-day pixel strip!)
     render_world_frame(0, b0, mut dst, 2.0, false)
-    apply_focus_atmosphere(mut dst, 0.35, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 0, false, "", true, "Solve 5 graphs", 0.78, 0.0, 0.16, 0.0, false, 0.0, 560, 104)
-    write_rgb_file("/tmp/vigil_v11_journal.rgb", dst)?
+    apply_focus_atmosphere_ex(mut dst, 0.35, 1, false, false)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 1, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, 560, 104, today, true)
+    write_rgb_file("/tmp/vigil_v14_journal.rgb", dst)?
 
-    std.sys.Stdio.write_out("exported v1.1 HUD previews\n")?
+    std.sys.Stdio.write_out("exported v1.4.0 HUD previews\n")?
+}
+
+fn print_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("VIGIL v1.4.0 - Minimalist pixel-art study timer (Blood)\n\n")?
+    std.sys.Stdio.write_out("Usage: vigil [OPTIONS]\n\n")?
+    std.sys.Stdio.write_out("Launch Options:\n")?
+    std.sys.Stdio.write_out("  --world <1-6|slug>   Select starting world (campfire, sakura, dusk, midnight, payphone, shiro)\n")?
+    std.sys.Stdio.write_out("  --mode <flow|25|50|stop>  Select timer mode\n")?
+    std.sys.Stdio.write_out("  --subject <name>     Select or add active subject\n")?
+    std.sys.Stdio.write_out("  --start              Start focus timer immediately\n")?
+    std.sys.Stdio.write_out("  --zen                Start with HUD hidden (wallpaper mode)\n")?
+    std.sys.Stdio.write_out("  --fullscreen         Start in fullscreen\n")?
+    std.sys.Stdio.write_out("  --eco / --no-eco     Enable or disable ECO battery-saver mode\n")?
+    std.sys.Stdio.write_out("  --unmute             Start with ambient audio unmuted\n")?
+    std.sys.Stdio.write_out("  --lang <en|tr>       Set UI language\n\n")?
+    std.sys.Stdio.write_out("Status Bar & Remote Control:\n")?
+    std.sys.Stdio.write_out("  --waybar             Print Waybar JSON status and exit\n")?
+    std.sys.Stdio.write_out("  --status             Print compact status line (tmux/polybar) and exit\n")?
+    std.sys.Stdio.write_out("  --toggle             Toggle running timer (launches VIGIL if closed)\n")?
+    std.sys.Stdio.write_out("  --break              Start break in running VIGIL\n")?
+    std.sys.Stdio.write_out("  --done               Finish session in running VIGIL\n")?
+    std.sys.Stdio.write_out("  --next-world         Switch to next world in running VIGIL\n")?
+    std.sys.Stdio.write_out("  --eco-toggle         Toggle ECO battery-saver mode in running VIGIL\n")?
+    std.sys.Stdio.write_out("  --show               Raise running VIGIL window (launches if closed)\n")?
+    std.sys.Stdio.write_out("  -v, --version        Print version\n")?
+    std.sys.Stdio.write_out("  -h, --help           Show this help\n")?
+}
+
+fn find_or_add_subject(mut j: JournalData, name: str) {
+    let clean = sanitize_subject_name(name)
+    if clean.len() == 0 {
+        return
+    }
+    for i in 0..j.subjects.len() {
+        if j.subjects[i].name == clean {
+            j.subject_idx = i
+            return
+        }
+    }
+    if journal_add_subject(mut j, clean) {
+        return
+    }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -204,25 +316,101 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
 
 fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fails { std.sys.IoError } {
     let args = std.os.args()
-    if args.len() > 0 && args[0] == "--smoke-test" {
-        let t = new_timer()
-        assert timer_display_text(t) == "00:00"
-        let s0_test = load_scene_rgb(world_scene_path(0))
-        assert s0_test.len() == SCENE_W * SCENE_H
-        std.sys.Stdio.write_out("vigil (blood): smoke-test ok\n")?
-        return 0
-    }
-    if args.len() > 0 && args[0] == "--export-gifs" {
-        export_gif_raw_frames()?
-        return 0
-    }
-    if args.len() > 0 && args[0] == "--export-reel" {
-        export_reel_raw_frames()?
-        return 0
-    }
-    if args.len() > 0 && args[0] == "--hud-preview" {
-        export_hud_previews()?
-        return 0
+    let opt_world: Option<u64> = .None
+    let opt_mode: Option<u64> = .None
+    let opt_subject: str = ""
+    let opt_start: bool = false
+    let opt_zen: bool = false
+    let opt_fs: bool = false
+    let opt_eco: i32 = -1
+    let opt_unmute: bool = false
+    let opt_lang: i32 = -1
+
+    let idx: u64 = 0
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "--smoke-test" {
+            let t = new_timer()
+            assert timer_display_text(t) == "00:00"
+            let s0_test = load_scene_rgb(world_scene_path(0))
+            assert s0_test.len() == SCENE_W * SCENE_H
+            std.sys.Stdio.write_out("vigil (blood): smoke-test ok\n")?
+            return 0
+        } else if a == "--export-gifs" {
+            export_gif_raw_frames()?
+            return 0
+        } else if a == "--export-reel" {
+            export_reel_raw_frames()?
+            return 0
+        } else if a == "--hud-preview" {
+            export_hud_previews()?
+            return 0
+        } else if a == "-h" || a == "--help" {
+            print_help()?
+            return 0
+        } else if a == "-v" || a == "--version" {
+            std.sys.Stdio.write_out("vigil 1.4.0\n")?
+            return 0
+        } else if a == "--waybar" {
+            let _ = Platform.vigil_cli_print_status(1)
+            return 0
+        } else if a == "--status" {
+            let _ = Platform.vigil_cli_print_status(0)
+            return 0
+        } else if a == "--toggle" {
+            if Platform.vigil_ipc_send_cmd(1) == 1 {
+                return 0
+            }
+            opt_start = true
+        } else if a == "--break" {
+            let _ = Platform.vigil_ipc_send_cmd(2)
+            return 0
+        } else if a == "--done" {
+            let _ = Platform.vigil_ipc_send_cmd(3)
+            return 0
+        } else if a == "--next-world" {
+            let _ = Platform.vigil_ipc_send_cmd(4)
+            return 0
+        } else if a == "--eco-toggle" {
+            let _ = Platform.vigil_ipc_send_cmd(5)
+            return 0
+        } else if a == "--show" {
+            if Platform.vigil_ipc_send_cmd(6) == 1 {
+                return 0
+            }
+        } else if a == "--start" {
+            opt_start = true
+        } else if a == "--zen" {
+            opt_zen = true
+        } else if a == "--fullscreen" {
+            opt_fs = true
+        } else if a == "--eco" {
+            opt_eco = 1
+        } else if a == "--no-eco" {
+            opt_eco = 0
+        } else if a == "--unmute" {
+            opt_unmute = true
+        } else if a == "--world" && idx + 1 < args.len() {
+            idx += 1
+            opt_world = parse_world_arg(args[idx])
+        } else if a.starts_with("--world=") {
+            opt_world = parse_world_arg(a.replace("--world=", ""))
+        } else if a == "--mode" && idx + 1 < args.len() {
+            idx += 1
+            let m = args[idx]
+            if m == "flow" || m == "0" { opt_mode = .Some { value: 0 } }
+            else if m == "25" || m == "25/5" || m == "1" { opt_mode = .Some { value: 1 } }
+            else if m == "50" || m == "50/10" || m == "2" { opt_mode = .Some { value: 2 } }
+            else if m == "stop" || m == "3" { opt_mode = .Some { value: 3 } }
+        } else if a == "--subject" && idx + 1 < args.len() {
+            idx += 1
+            opt_subject = args[idx].clone()
+        } else if a == "--lang" && idx + 1 < args.len() {
+            idx += 1
+            let l = args[idx]
+            if l == "tr" || l == "TR" { opt_lang = 1 } else if l == "en" || l == "EN" { opt_lang = 0 }
+        }
+        idx += 1
     }
 
     let ppath = prefs_path()
@@ -230,13 +418,34 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let journal = load_journal(ppath)
     journal_rollover_day(mut journal, today_ymd)
 
+    match opt_world {
+        .Some { value: wi_val } => { journal.world = wi_val % WORLD_COUNT },
+        .None => (),
+    }
+    match opt_mode {
+        .Some { value: mv } => { journal.mode = mv % 4 },
+        .None => (),
+    }
+    if opt_subject.len() > 0 {
+        find_or_add_subject(mut journal, opt_subject)
+    }
+    if opt_eco == 1 {
+        journal.eco_mode = true
+    } else if opt_eco == 0 {
+        journal.eco_mode = false
+    }
+    if opt_lang == 1 {
+        journal.is_tr = true
+    } else if opt_lang == 0 {
+        journal.is_tr = false
+    }
+
     let world_idx: u64 = journal.world % WORLD_COUNT
     let prev_world: u64 = world_idx
     let dissolve_t: f64 = 1.0
     let is_tr: bool = journal.is_tr
     let vol_pct: u64 = journal.volume_pct
-    // Always start audio muted on launch for calm zero-surprise startup.
-    let muted: bool = true
+    let muted: bool = !opt_unmute
 
     let wi0 = world_info(world_idx)
     let mix_c: f32 = wi0.mix_campfire
@@ -250,7 +459,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let subject_draft: str = ""
     let task_typing: bool = false
     let task_draft: str = ""
-    let hud_hidden: bool = false
+    let hud_hidden: bool = opt_zen
     let session_distractions: u64 = 0
 
     let timer = new_timer()
@@ -258,6 +467,9 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     timer.today_focus_secs = journal.today_focus_secs
     timer.completed_sessions = journal.sessions_count
     timer.distractions = journal.distractions
+    if opt_start {
+        timer_toggle(mut timer)
+    }
 
     let s0 = load_scene_rgb(world_scene_path(0))
     let s1 = load_scene_rgb(world_scene_path(1))
@@ -267,32 +479,112 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let s5 = load_scene_rgb(world_scene_path(5))
 
     let _ = Platform.vigil_audio_init()
-    push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+    push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
 
     if Platform.vigil_win_open(1280, 720) == 0 {
         Platform.vigil_audio_shutdown()
         std.sys.Stdio.eprintln("vigil: could not open X11 display\n")
         return 1
     }
+    if opt_fs {
+        Platform.vigil_win_set_fullscreen(1)
+    }
 
+    let my_pid = Platform.vigil_get_pid()
     let total_px = SCENE_W * SCENE_H
+    let buf_world = Vec.filled<u32>(total_px, 0)
     let buf_cur = Vec.filled<u32>(total_px, 0)
     let buf_prev = Vec.filled<u32>(total_px, 0)
+    let cached_w: u64 = 99
+    let cached_step: i64 = -1
+    let cached_mood: u64 = 99
+
     let start_ms = Platform.vigil_now_ms()
     let last_ms = start_ms
     let last_input_ms = start_ms
     let mouse_x: i64 = -1
     let mouse_y: i64 = -1
-    let focus_lit: f64 = 0.0
+    let focus_lit: f64 = if timer.running || hud_hidden { 1.0 } else { 0.0 }
     let cur_chrome: f64 = 1.0
     let toast_secs: f64 = 1.6
+    let toast_custom: str = ""
     let running = true
+
+    let last_pub_sec: u64 = 999999
+    let last_pub_mood: u64 = 99
+    let last_pub_world: u64 = 99
+    let last_pub_subj: u64 = 99
+    let last_pub_eco: bool = !journal.eco_mode
+    let last_disp_sec: u64 = 999999
+    let last_pulse_on: bool = false
+
+    publish_status(my_pid, timer, journal, world_idx, is_tr)
 
     while running {
         let now_ms = Platform.vigil_now_ms()
         let dt_ms = if now_ms > last_ms { now_ms - last_ms } else { 0 }
         last_ms = now_ms
+        let had_input = false
 
+        // 1. Poll remote IPC commands (Waybar, GNOME Top Bar, Hyprland keybinds)
+        let cmd = Platform.vigil_ipc_poll_cmd()
+        if cmd == 1 {
+            timer_toggle(mut timer)
+            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+            Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
+            had_input = true
+        } else if cmd == 2 {
+            let added = timer_start_break(mut timer)
+            if added > 0 {
+                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
+                session_distractions = 0
+                save_journal(ppath, journal)
+            }
+            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
+            Platform.vigil_audio_bell()
+            had_input = true
+        } else if cmd == 3 {
+            let added = timer_finish(mut timer)
+            if added > 0 {
+                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
+                session_distractions = 0
+                save_journal(ppath, journal)
+            }
+            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
+            Platform.vigil_audio_bell()
+            had_input = true
+        } else if cmd == 4 {
+            prev_world = world_idx
+            world_idx = (world_idx + 1) % WORLD_COUNT
+            journal.world = world_idx
+            dissolve_t = 0.0
+            toast_custom = ""
+            toast_secs = 1.8
+            let wi = world_info(world_idx)
+            mix_c = wi.mix_campfire
+            mix_r = wi.mix_rain
+            mix_w = wi.mix_wind
+            mix_b = wi.mix_gamma
+            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+            save_journal(ppath, journal)
+            Platform.vigil_audio_sfx(1)
+            had_input = true
+        } else if cmd == 5 {
+            journal.eco_mode = !journal.eco_mode
+            save_journal(ppath, journal)
+            toast_custom = if journal.eco_mode {
+                if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
+            } else {
+                if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
+            }
+            toast_secs = 1.5
+            Platform.vigil_audio_sfx(1)
+            had_input = true
+        } else if cmd == 6 {
+            had_input = true
+        }
+
+        // 2. Poll X11 input events
         let ev = Platform.vigil_win_poll_event()
         while ev != 0 {
             let etype = ev >> 24
@@ -301,6 +593,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 running = false
             } else if etype == 2 {
                 last_input_ms = now_ms
+                had_input = true
                 if journal_open && adding_subject {
                     if arg == 27 {
                         adding_subject = false
@@ -308,7 +601,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if arg == 13 {
                         if journal_add_subject(mut journal, subject_draft) {
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_click()
+                            Platform.vigil_audio_sfx(1)
                         }
                         subject_draft = ""
                         adding_subject = false
@@ -323,7 +616,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if arg == 13 {
                         if journal_add_task(mut journal, task_draft) {
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_click()
+                            Platform.vigil_audio_sfx(1)
                         }
                         task_draft = ""
                     } else if arg == 8 {
@@ -345,12 +638,13 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         }
                     } else if key == 32 {
                         timer_toggle(mut timer)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
                     } else if key == 9 {
                         timer_cycle_mode(mut timer)
                         journal.mode = timer.mode
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if key >= 49 && key <= 54 {
                         let next_w = (key - 49).to_u64()
                         if next_w != world_idx {
@@ -358,19 +652,30 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             world_idx = next_w
                             journal.world = next_w
                             dissolve_t = 0.0
+                            toast_custom = ""
                             toast_secs = 1.8
                             let wi = world_info(world_idx)
                             mix_c = wi.mix_campfire
                             mix_r = wi.mix_rain
                             mix_w = wi.mix_wind
                             mix_b = wi.mix_gamma
-                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_click()
+                            Platform.vigil_audio_sfx(1)
                         }
+                    } else if key == 101 {
+                        journal.eco_mode = !journal.eco_mode
+                        save_journal(ppath, journal)
+                        toast_custom = if journal.eco_mode {
+                            if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
+                        } else {
+                            if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
+                        }
+                        toast_secs = 1.5
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 109 {
                         muted = !muted
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                     } else if key == 106 {
                         journal_open = !journal_open
                         hud_hidden = false
@@ -378,14 +683,14 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             task_typing = false
                             adding_subject = false
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 110 {
                         journal_open = true
                         journal_tab = 0
                         task_typing = true
                         adding_subject = false
                         hud_hidden = false
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 104 {
                         hud_hidden = !hud_hidden
                         if hud_hidden {
@@ -393,18 +698,18 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             task_typing = false
                             adding_subject = false
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 108 {
                         is_tr = !is_tr
                         journal.is_tr = is_tr
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 100 {
                         timer.distractions += 1
                         session_distractions += 1
                         journal.distractions = timer.distractions
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(3)
                     } else if key == 98 {
                         let added = timer_start_break(mut timer)
                         if added > 0 {
@@ -412,6 +717,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             session_distractions = 0
                             save_journal(ppath, journal)
                         }
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
                         Platform.vigil_audio_bell()
                     } else if key == 102 {
                         Platform.vigil_win_toggle_fullscreen()
@@ -419,21 +725,23 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
                         muted = false
                         journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                     } else if key == 45 {
                         vol_pct = if vol_pct < 5 { 0 } else { vol_pct - 5 }
                         journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                     }
                 }
             } else if etype == 3 {
                 last_input_ms = now_ms
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
+                had_input = true
             } else if etype == 4 {
                 last_input_ms = now_ms
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
+                had_input = true
                 if hud_hidden {
                     hud_hidden = false
                 } else {
@@ -451,19 +759,31 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             world_idx = next_w
                             journal.world = next_w
                             dissolve_t = 0.0
+                            toast_custom = ""
                             toast_secs = 1.8
                             let wi = world_info(world_idx)
                             mix_c = wi.mix_campfire
                             mix_r = wi.mix_rain
                             mix_w = wi.mix_wind
                             mix_b = wi.mix_gamma
-                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                             save_journal(ppath, journal)
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
+                    } else if act == ACT_ECO {
+                        journal.eco_mode = !journal.eco_mode
+                        save_journal(ppath, journal)
+                        toast_custom = if journal.eco_mode {
+                            if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
+                        } else {
+                            if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
+                        }
+                        toast_secs = 1.5
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_START {
                         timer_toggle(mut timer)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
                     } else if act == ACT_BREAK {
                         let added = timer_start_break(mut timer)
                         if added > 0 {
@@ -471,8 +791,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             session_distractions = 0
                             save_journal(ppath, journal)
                         }
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
                         Platform.vigil_audio_bell()
-                        Platform.vigil_audio_click()
                     } else if act == ACT_DONE {
                         let added = timer_finish(mut timer)
                         if added > 0 {
@@ -480,129 +800,129 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             session_distractions = 0
                             save_journal(ppath, journal)
                         }
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
                         Platform.vigil_audio_bell()
-                        Platform.vigil_audio_click()
                     } else if act == ACT_MODE {
                         timer_cycle_mode(mut timer)
                         journal.mode = timer.mode
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_SUBJECT_NEXT {
                         if journal.subjects.len() > 0 {
                             journal.subject_idx = (journal.subject_idx + 1) % journal.subjects.len()
                             save_journal(ppath, journal)
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_MUTE {
                         muted = !muted
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_VOL_DOWN {
                         vol_pct = if vol_pct < 5 { 0 } else { vol_pct - 5 }
                         journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_VOL_UP {
                         vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
                         muted = false
                         journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_JOURNAL {
                         journal_open = !journal_open
                         if !journal_open { task_typing = false }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_LANG {
                         is_tr = !is_tr
                         journal.is_tr = is_tr
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_GOAL_DOWN {
                         let g = journal.daily_goal_mins
                         journal.daily_goal_mins = if g <= 30 { 30 } else { g - 30 }
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_GOAL_UP {
                         let g = journal.daily_goal_mins
                         journal.daily_goal_mins = if g + 30 > 720 { 720 } else { g + 30 }
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_SUBJ_ADD_TOGGLE {
                         adding_subject = !adding_subject
                         subject_draft = ""
                         task_typing = false
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_SUBJ_DEL {
                         if journal_delete_subject(mut journal, journal.subject_idx) {
                             save_journal(ppath, journal)
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_SUBJ_INPUT {
                         adding_subject = true
                         task_typing = false
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_SUBJ_CONFIRM {
                         if journal_add_subject(mut journal, subject_draft) {
                             save_journal(ppath, journal)
                         }
                         subject_draft = ""
                         adding_subject = false
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act >= ACT_SUBJ_BASE && act < ACT_SUBJ_BASE + MAX_SUBJECTS {
                         let s_idx = act - ACT_SUBJ_BASE
                         if s_idx < journal.subjects.len() {
                             journal.subject_idx = s_idx
                             save_journal(ppath, journal)
                         }
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TAB_TASKS {
                         journal_tab = 0
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TAB_SESSIONS {
                         journal_tab = 1
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TAB_MIXER {
                         journal_tab = 2
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TASK_INPUT {
                         task_typing = true
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TASK_ADD {
                         if journal_add_task(mut journal, task_draft) {
                             save_journal(ppath, journal)
                             task_draft = ""
                         }
                         task_typing = true
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_TASK_CLEAR {
                         journal_clear_done_tasks(mut journal)
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act >= ACT_TASK_TOGGLE_BASE && act < ACT_TASK_TOGGLE_BASE + 7 {
-                        let idx = act - ACT_TASK_TOGGLE_BASE
-                        let done = journal_toggle_task(mut journal, idx)
+                        let tidx = act - ACT_TASK_TOGGLE_BASE
+                        let done = journal_toggle_task(mut journal, tidx)
                         save_journal(ppath, journal)
-                        if done { Platform.vigil_audio_bell() } else { Platform.vigil_audio_click() }
+                        Platform.vigil_audio_sfx(if done { 4 } else { 1 })
                     } else if act >= ACT_TASK_DEL_BASE && act < ACT_TASK_DEL_BASE + 7 {
                         journal_delete_task(mut journal, act - ACT_TASK_DEL_BASE)
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_click()
+                        Platform.vigil_audio_sfx(1)
                     } else if act == ACT_MIX_PRESET {
                         let wi = world_info(world_idx)
                         mix_c = wi.mix_campfire
                         mix_r = wi.mix_rain
                         mix_w = wi.mix_wind
                         mix_b = wi.mix_gamma
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     } else if act >= ACT_CH_DOWN_BASE && act < ACT_CH_DOWN_BASE + 4 {
                         let ch = act - ACT_CH_DOWN_BASE
                         if ch == 0 { mix_c = clamp_f32_unit(mix_c - 0.1) }
                         else if ch == 1 { mix_r = clamp_f32_unit(mix_r - 0.1) }
                         else if ch == 2 { mix_w = clamp_f32_unit(mix_w - 0.1) }
                         else { mix_b = clamp_f32_unit(mix_b - 0.1) }
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     } else if act >= ACT_CH_UP_BASE && act < ACT_CH_UP_BASE + 4 {
                         let ch = act - ACT_CH_UP_BASE
                         if ch == 0 { mix_c = clamp_f32_unit(mix_c + 0.1) }
@@ -610,73 +930,77 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         else if ch == 2 { mix_w = clamp_f32_unit(mix_w + 0.1) }
                         else { mix_b = clamp_f32_unit(mix_b + 0.1) }
                         muted = false
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted)
-                        Platform.vigil_audio_click()
+                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                        Platform.vigil_audio_sfx(1)
                     }
                 }
             }
             ev = Platform.vigil_win_poll_event()
         }
 
-        let prev_focus_secs = timer.today_focus_secs
+        // 3. Advance timer & trigger bell + notification on overflow / break completion
         let prev_phase = timer.phase
         if timer_tick(mut timer, dt_ms) {
-            if prev_phase == 1 && timer.today_focus_secs > prev_focus_secs {
-                let added = timer.today_focus_secs - prev_focus_secs
-                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
-                session_distractions = 0
-                save_journal(ppath, journal)
-            }
             Platform.vigil_audio_bell()
-        }
-
-        let t_secs = (now_ms - start_ms).to_f64() / 1000.0
-        let deep = timer_is_deep_flow(timer)
-
-        let base_cur = if world_idx == 0 { s0 }
-            else if world_idx == 1 { s1 }
-            else if world_idx == 2 { s2 }
-            else if world_idx == 3 { s3 }
-            else if world_idx == 4 { s4 }
-            else { s5 }
-        render_world_frame(world_idx, base_cur, mut buf_cur, t_secs, deep)
-
-        if dissolve_t < 1.0 && prev_world != world_idx {
-            let base_prev = if prev_world == 0 { s0 }
-                else if prev_world == 1 { s1 }
-                else if prev_world == 2 { s2 }
-                else if prev_world == 3 { s3 }
-                else if prev_world == 4 { s4 }
-                else { s5 }
-            render_world_frame(prev_world, base_prev, mut buf_prev, t_secs, deep)
-            for y in 0..SCENE_H.to_i64() {
-                let row = y.to_u64() * SCENE_W
-                for x in 0..SCENE_W.to_i64() {
-                    if transition_keep_prev(x, y, dissolve_t) {
-                        buf_cur[row + x.to_u64()] = buf_prev[row + x.to_u64()]
-                    }
+            if timer.phase == 1 && timer.overflow {
+                if is_tr {
+                    send_notify("VIGIL - Odak Hedefi Tamamlandi", "Asim aktif (+00:00). Hazir olunca B ile molaya gec.")
+                } else {
+                    send_notify("VIGIL - Focus Goal Reached", "Overflow active (+00:00). Press B whenever ready for break.")
+                }
+                toast_custom = if is_tr { "HEDEF TAMAM - B ILE MOLA" } else { "GOAL REACHED - PRESS B FOR BREAK" }
+                toast_secs = 2.0
+            } else if prev_phase == 2 && timer.phase == 0 {
+                push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
+                if is_tr {
+                    send_notify("VIGIL - Mola Bitti", "Yeni odak oturumu icin hazir.")
+                } else {
+                    send_notify("VIGIL - Break Complete", "Ready for your next focus block.")
                 }
             }
-            dissolve_t = clamp_f64(dissolve_t + dt_ms.to_f64() / 420.0, 0.0, 1.0)
+            had_input = true
         }
 
-        let target_lit = if timer.running || hud_hidden { 1.0 } else { 0.0 }
+        // 4. Publish live status JSON at most once per second or on state change
+        let mood = timer_mood(timer)
+        let disp_sec = timer.elapsed_ms / 1000
+        let pulse_on = ((now_ms / 1000) % 2) == 0
+        if disp_sec != last_pub_sec || mood != last_pub_mood || world_idx != last_pub_world ||
+           journal.subject_idx != last_pub_subj || journal.eco_mode != last_pub_eco {
+            publish_status(my_pid, timer, journal, world_idx, is_tr)
+            last_pub_sec = disp_sec
+            last_pub_mood = mood
+            last_pub_world = world_idx
+            last_pub_subj = journal.subject_idx
+            last_pub_eco = journal.eco_mode
+        }
+
+        // 5. Pause rendering completely when hidden/unmapped (0.0% hidden-workspace CPU!)
+        if Platform.vigil_win_is_visible() == 0 {
+            Platform.vigil_sleep_ms(if journal.eco_mode { 200 } else { 100 })
+            continue
+        }
+
+        // 6. Advance UI animations & dirty-frame caching
+        let prev_lit = focus_lit
+        let target_lit = if timer.running || hud_hidden { 1.0 } else if mood == 3 { 0.35 } else { 0.0 }
         let lit_step = dt_ms.to_f64() / 600.0
         focus_lit = if focus_lit < target_lit {
             clamp_f64(focus_lit + lit_step, 0.0, target_lit)
         } else {
             clamp_f64(focus_lit - lit_step, target_lit, 1.0)
         }
-        let eased_lit = focus_lit * focus_lit * (3.0 - 2.0 * focus_lit)
-        let cur_info = world_info(world_idx)
-        apply_focus_atmosphere(mut buf_cur, eased_lit, cur_info.light_sky)
+        let lit_animating = focus_lit != prev_lit
 
+        let prev_toast = toast_secs
         if toast_secs > 0.0 {
             toast_secs = clamp_f64(toast_secs - dt_ms.to_f64() / 1000.0, 0.0, 2.0)
         }
         let toast_alpha = if toast_secs > 0.45 { 1.0 } else { toast_secs / 0.45 }
+        let toast_animating = prev_toast > 0.0
 
         let idle_ms = if now_ms > last_input_ms { now_ms - last_input_ms } else { 0 }
+        let prev_chrome = cur_chrome
         let show_chrome = if !timer.running || journal_open || idle_ms < 1400 {
             1.0
         } else if idle_ms < 1850 {
@@ -685,33 +1009,110 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             0.0
         }
         cur_chrome = show_chrome
+        let chrome_animating = cur_chrome != prev_chrome
 
-        draw_hud(
-            mut buf_cur,
-            world_idx,
-            timer,
-            journal,
-            vol_pct,
-            muted,
-            is_tr,
-            show_chrome,
-            journal_open,
-            journal_tab,
-            adding_subject,
-            subject_draft,
-            task_typing,
-            task_draft,
-            mix_c,
-            mix_r,
-            mix_w,
-            mix_b,
-            hud_hidden,
-            toast_alpha,
-            mouse_x,
-            mouse_y,
-        )
-        Platform.vigil_win_present(buf_cur.view_of(), total_px)
-        Platform.vigil_sleep_ms(33)
+        let dissolve_active = dissolve_t < 1.0 && prev_world != world_idx
+        let t_secs = (now_ms - start_ms).to_f64() / 1000.0
+        let eco = journal.eco_mode
+        let steps: i64 = if eco {
+            if show_chrome <= 0.01 && !dissolve_active && !journal_open { 16 } else { 64 }
+        } else {
+            200
+        }
+        let u_now = fract_f64(t_secs / LOOP_SECS)
+        let cur_step = (u_now * steps.to_f64()).to_i64()
+        let live_hero_tick = if eco && (world_idx == 1 || world_idx == 5 || world_idx == 0 || world_idx == 2) {
+            (t_secs * 1.0).to_i64()
+        } else {
+            cur_step
+        }
+        let cache_key_step: i64 = if eco { live_hero_tick } else { cur_step }
+
+        let world_dirty = world_idx != cached_w || cache_key_step != cached_step || mood != cached_mood
+        if world_dirty {
+            let base_cur = if world_idx == 0 { s0 }
+                else if world_idx == 1 { s1 }
+                else if world_idx == 2 { s2 }
+                else if world_idx == 3 { s3 }
+                else if world_idx == 4 { s4 }
+                else { s5 }
+            render_world_frame_ex(world_idx, base_cur, mut buf_world, t_secs, mood, true, steps)
+            cached_w = world_idx
+            cached_step = cache_key_step
+            cached_mood = mood
+        }
+
+        let expose_dirty = Platform.vigil_win_take_expose() == 1
+        let sec_dirty = disp_sec != last_disp_sec || (mood == 3 && pulse_on != last_pulse_on)
+        let dirty = world_dirty || dissolve_active || lit_animating || toast_animating || chrome_animating || sec_dirty || had_input || expose_dirty
+
+        if dirty {
+            for p in 0..total_px {
+                buf_cur[p] = buf_world[p]
+            }
+            if dissolve_active {
+                let base_prev = if prev_world == 0 { s0 }
+                    else if prev_world == 1 { s1 }
+                    else if prev_world == 2 { s2 }
+                    else if prev_world == 3 { s3 }
+                    else if prev_world == 4 { s4 }
+                    else { s5 }
+                render_world_frame_ex(prev_world, base_prev, mut buf_prev, t_secs, mood, true, steps)
+                for y in 0..SCENE_H.to_i64() {
+                    let row = y.to_u64() * SCENE_W
+                    for x in 0..SCENE_W.to_i64() {
+                        if transition_keep_prev(x, y, dissolve_t) {
+                            buf_cur[row + x.to_u64()] = buf_prev[row + x.to_u64()]
+                        }
+                    }
+                }
+                dissolve_t = clamp_f64(dissolve_t + dt_ms.to_f64() / 420.0, 0.0, 1.0)
+            }
+
+            let eased_lit = focus_lit * focus_lit * (3.0 - 2.0 * focus_lit)
+            let cur_info = world_info(world_idx)
+            apply_focus_atmosphere_ex(mut buf_cur, eased_lit, mood, cur_info.light_sky, eco)
+
+            draw_hud(
+                mut buf_cur,
+                world_idx,
+                timer,
+                journal,
+                vol_pct,
+                muted,
+                is_tr,
+                show_chrome,
+                journal_open,
+                journal_tab,
+                adding_subject,
+                subject_draft,
+                task_typing,
+                task_draft,
+                mix_c,
+                mix_r,
+                mix_w,
+                mix_b,
+                hud_hidden,
+                toast_custom,
+                toast_alpha,
+                mouse_x,
+                mouse_y,
+                today_ymd,
+                pulse_on,
+            )
+            Platform.vigil_win_present(buf_cur.view_of())
+            last_disp_sec = disp_sec
+            last_pulse_on = pulse_on
+        }
+
+        let sleep_ms: i32 = if dissolve_active || lit_animating || chrome_animating {
+            16
+        } else if eco {
+            if show_chrome <= 0.01 && !journal_open { 160 } else { 65 }
+        } else {
+            20
+        }
+        Platform.vigil_sleep_ms(sleep_ms)
     }
 
     journal.world = world_idx
@@ -720,24 +1121,71 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     journal.volume_pct = vol_pct
     journal.muted = true
     save_journal(ppath, journal)
+    Platform.vigil_status_clear()
     Platform.vigil_win_close()
     Platform.vigil_audio_shutdown()
     0
 }
 
-test "timer modes and formatting" {
+test "timer modes, overflow, and formatting" {
     let t = new_timer()
     assert timer_display_text(t) == "00:00"
+    assert timer_mood(t) == 0
     timer_toggle(mut t)
     assert t.running
+    assert timer_mood(t) == 1
     let _ = timer_tick(mut t, 65000)
     assert timer_display_text(t) == "01:05"
     let added = timer_finish(mut t)
     assert added == 65
     assert t.completed_sessions == 1
+
+    // Pomodoro 25/5 overflow protection
+    let p = new_timer()
+    p.mode = 1
+    timer_toggle(mut p)
+    let hit = timer_tick(mut p, 25 * 60 * 1000)
+    assert hit
+    assert p.overflow
+    assert p.phase == 1
+    assert p.running
+    assert timer_mood(p) == 2
+    assert timer_display_text(p) == "+00:00"
+    let hit2 = timer_tick(mut p, 5000)
+    assert !hit2
+    assert timer_display_text(p) == "+00:05"
+    let logged = timer_start_break(mut p)
+    assert logged == 1505
+    assert p.phase == 2
+    assert !p.overflow
+    assert timer_mood(p) == 4
 }
 
-test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank" {
+test "epoch-day streak survives New Years Eve rollover" {
+    assert ymd_to_epoch_day(20270101) == ymd_to_epoch_day(20261231) + 1
+    assert ymd_to_epoch_day(20260301) == ymd_to_epoch_day(20260228) + 1
+    assert ymd_to_epoch_day(20240301) == ymd_to_epoch_day(20240229) + 1
+
+    let j = default_journal()
+    journal_record_session(mut j, 0, 1800, 0, 20261230)
+    assert j.streak_days == 1
+    journal_record_session(mut j, 0, 1800, 0, 20261231)
+    assert j.streak_days == 2
+    // Rollover across year boundary MUST preserve streak
+    journal_rollover_day(mut j, 20270101)
+    assert j.streak_days == 2
+    assert j.today_focus_secs == 0
+    journal_record_session(mut j, 0, 1200, 0, 20270101)
+    assert j.streak_days == 3
+    assert journal_day_secs_ago(j, 20270101, 0) == 1200
+    assert journal_day_secs_ago(j, 20270101, 1) == 1800
+    assert journal_day_secs_ago(j, 20270101, 2) == 1800
+    // Missing a full day resets streak cleanly
+    journal_rollover_day(mut j, 20270103)
+    assert j.streak_days == 0
+}
+
+test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, and rank" {
     let d = default_journal()
     assert d.subjects.len() == 5
     assert d.daily_goal_mins == 180
@@ -749,6 +1197,7 @@ test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank
         j.world = 4
         j.mode = 2
         j.is_tr = true
+        j.eco_mode = true
         j.volume_pct = 72
         j.daily_goal_mins = 210
         assert journal_add_subject(mut j, "BLM2067")
@@ -759,13 +1208,14 @@ test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank
         let _ = journal_add_task(mut j, "Finish chapter 4")
         let _ = journal_add_task(mut j, "Graph algorithms")
         let _ = journal_toggle_task(mut j, 0)
-        journal_record_session(mut j, 2, 1800, 1, 20261230)
+        journal_record_session(mut j, 2, 1800, 1, 20261231)
         save_journal("test.ini", j)
 
         let loaded = load_journal("test.ini")
         assert loaded.world == 4
         assert loaded.mode == 2
         assert loaded.is_tr
+        assert loaded.eco_mode
         assert loaded.volume_pct == 72
         assert loaded.daily_goal_mins == 210
         assert loaded.subjects.len() == 5
@@ -774,6 +1224,8 @@ test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank
         assert loaded.total_focus_secs == 1800
         assert loaded.sessions_count == 1
         assert loaded.streak_days == 1
+        assert loaded.last_study_ymd == 20261231
+        assert loaded.day_hist.len() == 1
         assert loaded.tasks.len() == 2
         assert loaded.tasks[0].done
         assert loaded.tasks[0].title == "Finish chapter 4"
@@ -782,7 +1234,6 @@ test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank
         assert loaded.history[0].purity == 92
     }
 
-    // Cannot delete the last remaining subject
     let solo = default_journal()
     for _ in 0..10 {
         let _ = journal_delete_subject(mut solo, 0)
@@ -790,15 +1241,14 @@ test "journal roundtrip in MemFs with custom subjects, tasks, sessions, and rank
     assert solo.subjects.len() == 1
 }
 
-test "hud hitboxes match bottom bar and journal drawer tabs" {
+test "hud hitboxes match bottom bar, ECO toggle, and journal drawer tabs" {
     let t = new_timer()
     let j = default_journal()
     let _ = journal_add_subject(mut j, "BLM2067")
     let _ = journal_add_task(mut j, "Sample task")
 
-    // Normal full-bleed bottom bar mode
     let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false)
-    assert boxes_normal.len() == 16
+    assert boxes_normal.len() == 17
     for i in 0..boxes_normal.len() {
         let b = boxes_normal[i]
         let cx = b.x + b.w / 2
@@ -806,10 +1256,9 @@ test "hud hitboxes match bottom bar and journal drawer tabs" {
         assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false, false) == b.action
     }
 
-    // Journal open across tabs and with inline subject creator open
     for tab in 0..3u64 {
         let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false)
-        assert boxes_j.len() > 26
+        assert boxes_j.len() > 27
         for i in 0..boxes_j.len() {
             let b = boxes_j[i]
             let cx = b.x + b.w / 2
@@ -825,7 +1274,6 @@ test "hud hitboxes match bottom bar and journal drawer tabs" {
         assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, 0, true, false) == b.action
     }
 
-    // Pure wallpaper hidden mode has zero hitboxes
     let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true)
     assert boxes_hid.len() == 0
 }
@@ -855,8 +1303,8 @@ test "all 6 worlds loop pixel-identically at LOOP_SECS" {
         let base = Vec.filled<u32>(total, 0x805030)
         render_world_frame(w, base, mut dst0, 0.0, false)
         render_world_frame(w, base, mut dst1, LOOP_SECS, false)
-        render_world_frame(w, base, mut dst_mid, 2.4, false)
-        render_world_frame(w, base, mut dst_late, 5.6, false)
+        render_world_frame(w, base, mut dst_mid, 4.8, false)
+        render_world_frame(w, base, mut dst_late, 11.2, false)
         for i in 0..total {
             assert dst0[i] == dst1[i]
         }

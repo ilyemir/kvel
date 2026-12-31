@@ -7,25 +7,29 @@ SHARE_DIR="$HOME/.local/share/$APP_NAME"
 APPS_DIR="$HOME/.local/share/applications"
 ICON_PNG_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 ICON_SVG_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+GNOME_EXT_UUID="vigil@ilyemir.github.io"
+GNOME_EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$GNOME_EXT_UUID"
 DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DESKTOP_MODE="ask"
+GNOME_BAR=1
 UNINSTALL=0
 
 for arg in "$@"; do
     case "$arg" in
-        --desktop)    DESKTOP_MODE="yes" ;;
-        --no-desktop) DESKTOP_MODE="no" ;;
-        --uninstall)  UNINSTALL=1 ;;
+        --desktop)      DESKTOP_MODE="yes" ;;
+        --no-desktop)   DESKTOP_MODE="no" ;;
+        --no-gnome-bar) GNOME_BAR=0 ;;
+        --uninstall)    UNINSTALL=1 ;;
         -h|--help)
             cat <<EOF
-Usage: ./install.sh [--desktop | --no-desktop | --uninstall]
+Usage: ./install.sh [--desktop | --no-desktop | --no-gnome-bar | --uninstall]
 
-Installs VIGIL (Blood) to ~/.local/bin, assets to ~/.local/share/vigil,
-icons to ~/.local/share/icons/hicolor, and an app launcher to
-~/.local/share/applications/vigil.desktop.
-Prompts whether to add a Desktop shortcut unless --desktop or --no-desktop is passed.
+Installs VIGIL (Blood) to ~/.local/bin, assets & Waybar snippet to
+~/.local/share/vigil, icons to ~/.local/share/icons/hicolor, app launcher to
+~/.local/share/applications/vigil.desktop, and the GNOME Shell top-bar
+extension ($GNOME_EXT_UUID) when GNOME Shell is detected.
 EOF
             exit 0
             ;;
@@ -37,6 +41,11 @@ EOF
 done
 
 if [ "$UNINSTALL" -eq 1 ]; then
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        gnome-extensions disable "$GNOME_EXT_UUID" 2>/dev/null || true
+        gnome-extensions uninstall "$GNOME_EXT_UUID" 2>/dev/null || true
+    fi
+    rm -rf "$GNOME_EXT_DIR"
     rm -f "$BIN_DIR/$APP_NAME"
     rm -rf "$SHARE_DIR"
     rm -f "$APPS_DIR/$APP_NAME.desktop"
@@ -45,7 +54,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$ICON_SVG_DIR/$APP_NAME.svg"
     gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
     update-desktop-database "$APPS_DIR" 2>/dev/null || true
-    echo "Removed VIGIL from $HOME/.local and Desktop."
+    echo "Removed VIGIL from $HOME/.local, Desktop, and GNOME Shell extensions."
     exit 0
 fi
 
@@ -70,15 +79,18 @@ if [ ! -d "$SCRIPT_DIR/assets/scenes" ] || [ ! -d "$SCRIPT_DIR/assets/audio" ]; 
     exit 1
 fi
 
-mkdir -p "$BIN_DIR" "$SHARE_DIR/assets/scenes" "$SHARE_DIR/assets/audio" \
+mkdir -p "$BIN_DIR" "$SHARE_DIR/assets/scenes" "$SHARE_DIR/assets/audio" "$SHARE_DIR/waybar" \
          "$APPS_DIR" "$ICON_PNG_DIR" "$ICON_SVG_DIR"
 
 # 1. Binary
 install -m 755 "$BIN_SRC" "$BIN_DIR/$APP_NAME"
 
-# 2. Assets
+# 2. Assets & Waybar module snippet
 cp -f "$SCRIPT_DIR/assets/scenes/"*.rgb "$SHARE_DIR/assets/scenes/"
 cp -f "$SCRIPT_DIR/assets/audio/"*.pcm "$SHARE_DIR/assets/audio/"
+if [ -d "$SCRIPT_DIR/extras/waybar" ]; then
+    cp -f "$SCRIPT_DIR/extras/waybar/"* "$SHARE_DIR/waybar/"
+fi
 
 # 3. Icons
 if [ -f "$SCRIPT_DIR/assets/logo.png" ]; then
@@ -105,7 +117,50 @@ chmod 644 "$APPS_DIR/$APP_NAME.desktop"
 gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 update-desktop-database "$APPS_DIR" 2>/dev/null || true
 
-# 5. Optional Desktop shortcut prompt
+# 5. GNOME Shell Top-Bar Extension (event-driven, GNOME 45-51)
+EXT_SRC="$SCRIPT_DIR/extras/gnome-extension/$GNOME_EXT_UUID"
+GNOME_INSTALLED=0
+if [ "$GNOME_BAR" -eq 1 ] && [ -d "$EXT_SRC" ] && command -v gnome-shell >/dev/null 2>&1; then
+    mkdir -p "$HOME/.local/share/gnome-shell/extensions"
+    PACK_OUT=""
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        TMP_PACK="$(mktemp -d)"
+        if gnome-extensions pack --force -o "$TMP_PACK" "$EXT_SRC" >/dev/null 2>&1; then
+            PACK_OUT="$TMP_PACK/$GNOME_EXT_UUID.shell-extension.zip"
+            if gnome-extensions install --force "$PACK_OUT" >/dev/null 2>&1; then
+                GNOME_INSTALLED=1
+            fi
+        fi
+        rm -rf "$TMP_PACK"
+    fi
+    if [ "$GNOME_INSTALLED" -eq 0 ]; then
+        rm -rf "$GNOME_EXT_DIR"
+        mkdir -p "$GNOME_EXT_DIR"
+        cp -f "$EXT_SRC/"* "$GNOME_EXT_DIR/"
+        GNOME_INSTALLED=1
+    fi
+    if command -v gsettings >/dev/null 2>&1; then
+        CUR_EXTS="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || echo '[]')"
+        if [[ "$CUR_EXTS" != *"'$GNOME_EXT_UUID'"* ]]; then
+            NEW_EXTS="$(python3 -c '
+import ast, sys
+cur = ast.literal_eval(sys.argv[1]) if sys.argv[1].strip() not in ("", "@as []") else []
+u = sys.argv[2]
+if u not in cur:
+    cur.append(u)
+print("[" + ", ".join(repr(x) for x in cur) + "]")
+' "$CUR_EXTS" "$GNOME_EXT_UUID" 2>/dev/null || true)"
+            if [ -n "$NEW_EXTS" ]; then
+                gsettings set org.gnome.shell enabled-extensions "$NEW_EXTS" 2>/dev/null || true
+            fi
+        fi
+    fi
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        gnome-extensions enable "$GNOME_EXT_UUID" 2>/dev/null || true
+    fi
+fi
+
+# 6. Optional Desktop shortcut prompt
 ADD_DESKTOP=0
 case "$DESKTOP_MODE" in
     yes) ADD_DESKTOP=1 ;;
@@ -146,5 +201,9 @@ fi
 echo "VIGIL installed:"
 echo "  Binary : $BIN_DIR/$APP_NAME"
 echo "  Assets : $SHARE_DIR/assets"
+echo "  Waybar : $SHARE_DIR/waybar"
 echo "  Icon   : $ICON_PNG_DIR/$APP_NAME.png"
 echo "  Menu   : $APPS_DIR/$APP_NAME.desktop"
+if [ "$GNOME_INSTALLED" -eq 1 ]; then
+    echo "  GNOME  : $GNOME_EXT_DIR (enabled; log out/in once on Wayland if not yet shown)"
+fi

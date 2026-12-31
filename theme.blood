@@ -3,7 +3,7 @@ namespace vigil
 pub const SCENE_W: u64 = 640
 pub const SCENE_H: u64 = 360
 pub const WORLD_COUNT: u64 = 6
-pub const LOOP_SECS: f64 = 8.0
+pub const LOOP_SECS: f64 = 16.0
 
 pub struct WorldInfo {
     pub id: u64
@@ -11,6 +11,7 @@ pub struct WorldInfo {
     pub name_en: str
     pub name_tr: str
     pub subtitle: str
+    pub subtitle_tr: str
     pub accent: u32
     pub accent_alt: u32
     pub bg_hud: u32
@@ -30,6 +31,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Campfire",
             name_tr: "Kamp",
             subtitle: "Embers on the cliff",
+            subtitle_tr: "Ucurum kiyisinda kozler",
             accent: 0xE85D3F,
             accent_alt: 0xF5B84C,
             bg_hud: 0x0E0C0C,
@@ -46,6 +48,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Sakura",
             name_tr: "Kopru",
             subtitle: "Morning train over the bay",
+            subtitle_tr: "Korfez ustunde sabah treni",
             accent: 0xE88D88,
             accent_alt: 0x6F8BA0,
             bg_hud: 0x161B22,
@@ -62,6 +65,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Dusk",
             name_tr: "Tepe",
             subtitle: "Streetlamp above the valley",
+            subtitle_tr: "Vadi ustunde sokak lambasi",
             accent: 0xF0A565,
             accent_alt: 0xE87DA0,
             bg_hud: 0x101424,
@@ -78,6 +82,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Midnight",
             name_tr: "Gece",
             subtitle: "Quiet snow over the wires",
+            subtitle_tr: "Tellerin ustunde sessiz kar",
             accent: 0xF0C886,
             accent_alt: 0xE06C62,
             bg_hud: 0x0B1018,
@@ -94,6 +99,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Payphone",
             name_tr: "Kulube",
             subtitle: "Rain on the glass",
+            subtitle_tr: "Islak camda gece yagmuru",
             accent: 0xF0D89C,
             accent_alt: 0x58B8B0,
             bg_hud: 0x0A1013,
@@ -110,6 +116,7 @@ pub fn world_info(idx: u64) -> WorldInfo {
             name_en: "Shiro",
             name_tr: "Hisar",
             subtitle: "Mist in the mountain keep",
+            subtitle_tr: "Sisli dag hisari",
             accent: 0xC9A66B,
             accent_alt: 0x7DB4B8,
             bg_hud: 0x0E1418,
@@ -125,6 +132,22 @@ pub fn world_info(idx: u64) -> WorldInfo {
 pub fn world_label(idx: u64, is_tr: bool) -> str {
     let w = world_info(idx)
     if is_tr { w.name_tr } else { w.name_en }
+}
+
+pub fn world_subtitle(idx: u64, is_tr: bool) -> str {
+    let w = world_info(idx)
+    if is_tr { w.subtitle_tr } else { w.subtitle }
+}
+
+pub fn parse_world_arg(raw: str) -> Option<u64> {
+    let s = raw.trim()
+    if s == "1" || s == "campfire" || s == "kamp" { return .Some { value: 0 } }
+    if s == "2" || s == "sakura" || s == "kopru" { return .Some { value: 1 } }
+    if s == "3" || s == "dusk" || s == "tepe" { return .Some { value: 2 } }
+    if s == "4" || s == "midnight" || s == "gece" { return .Some { value: 3 } }
+    if s == "5" || s == "payphone" || s == "kulube" { return .Some { value: 4 } }
+    if s == "6" || s == "shiro" || s == "hisar" { return .Some { value: 5 } }
+    .None
 }
 
 pub fn world_scene_path(idx: u64) -> str needs { std.sys.Env, std.sys.Fs } {

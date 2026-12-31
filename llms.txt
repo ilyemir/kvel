@@ -4,39 +4,42 @@
 
 ## Key Facts
 - Repository: https://github.com/ilyemir/vigil
+- Version: `1.4.0`
 - Author: Ramazan Emir Alkan (https://github.com/ilyemir)
 - Primary Language: Blood (v0.0.28) + small C11 platform shim (X11 + libpulse-simple)
-- Binary Size: ~383 KB (Linux x86-64)
+- Binary Size: ~570 KB (Linux x86-64, stripped)
 - License: MIT
 - Platforms: Linux x86-64 (X11 / XWayland + PulseAudio / PipeWire-Pulse)
 
 ## Features
-- Six pre-cleaned 640x360 pixel-art worlds with mathematically seamless 8.0s loops verified by `blood test`: Campfire, Sakura, Dusk, Midnight, Payphone, Shiro
-- Bayer 4x4 ordered pixel-dissolve transitions between worlds
-- Study modes: Flowmodoro (1:5 earned break, Deep Flow after 25m), Pomodoro 25/5, Pomodoro 50/10, Stopwatch
-- Crisp built-in 5x7 bitmap pixel font and dark obsidian HUD with single-source-of-truth HitBox layout and auto-hiding chrome
-- 44.1 kHz seamlessly crossfaded CC0 ambient stems (campfire, rain, wind, bell) + warm low-pass study brown noise; always starts muted by default
-- Local study log (`~/.config/vigil_blood.ini`) tested with `std.sys.MemFs`
-- Bilingual UI (English / Turkish)
+- Six `640x360` pixel-art worlds with seamless `16.0s` loops (`32.0s` live rest cadence) verified by `blood test`: Campfire, Sakura (stop-and-go train), Dusk (smooth Lissajous moths), Midnight (untouched snow/beacon), Payphone (3-plane surface-terminated rain + `3:1` puddle ripples + calm booth), Shiro (unlit misty keep)
+- Directional `8x8` Bayer wave-dissolve transitions (`420ms`) synced to `420ms` equal-power ambient stem crossfades
+- Study modes: Flowmodoro (`1:5` earned break, Deep Flow after 25m), non-punitive Pomodoro `25/5` & `50/10` with Overflow (`+MM:SS`), Stopwatch
+- State-reactive atmosphere (`IDLE`, `FOCUS`, `DEEP FLOW`, `PAUSED`, `BREAK` with `60%` audio ducking)
+- Battery-saver `ECO` mode (`E`), dirty-frame caching, and `MapNotify`/`UnmapNotify` render pause (`0.0%` hidden-workspace CPU)
+- `Journal` drawer (`J`) with Knight rank/XP, custom subjects, session tasks, `14D` pixel consistency strip, session history, and 4-channel ambient mixer
+- Event-driven GNOME Shell top-bar extension (`vigil@ilyemir.github.io`), Waybar module (`--waybar`), tmux/Polybar status (`--status`), atomic `$XDG_RUNTIME_DIR/vigil-status.json` IPC, and remote CLI controls (`--toggle`, `--break`, `--done`, `--next-world`, `--eco-toggle`, `--show`)
+- On-demand `44.1 kHz` PulseAudio mixer with macro-offset stereo decorrelation, low-passed procedural micro-SFX, and muted-safe completion bell
+- Local study log (`~/.config/vigil_blood.ini`) with exact Howard Hinnant epoch-day streak tracking; bilingual UI (`EN` / `TR`)
 
 ## Build & Run
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 git clone https://github.com/ilyemir/vigil.git && cd vigil
-blood check
-blood test
-blood build -o vigil
-./vigil
+blood check && blood test && blood build -o vigil && ./vigil --smoke-test
+./install.sh --desktop
 ```
 
 ## File Map
-- `package.blood`: Blood manifest & Linux FFI configuration
-- `main.blood`: App entry, X11 event loop, world switching dissolve, CLI flags (`--smoke-test`, `--export-gifs`, `--hud-preview`), unit tests
-- `theme.blood`: World metadata, color accents, and ambient audio presets
-- `canvas.blood`: 640x360 pixel buffer, trig/noise/Bayer4 helpers, 5x7 bitmap font renderer
-- `scenes.blood`: Warp-free, seamless 8.0s looping animations for all 6 worlds
-- `hud.blood`: Unified HitBox layout/hit-testing and obsidian HUD rendering
-- `timer.blood`: Timer state machine (Flowmodoro, Pomodoro, Stopwatch)
-- `journal.blood`: Persistent settings and daily focus stats
-- `c/platform_linux.c`: Minimal X11 display host and lock-free PulseAudio ambient mixer
+- `package.blood`: Blood manifest (`1.4.0`) & Linux FFI configuration
+- `main.blood`: App entry, CLI flags, IPC polling, dirty-frame/`ECO` loop, unit tests
+- `theme.blood`: World metadata (`EN`/`TR`), accents, `16.0s` loop constant, audio presets
+- `canvas.blood`: `640x360` pixel buffer, Bayer matrices, `ECO`/frosted panels, `5x7` bitmap font
+- `scenes.blood`: Seamless `16.0s` / `32.0s`-rest animations for all 6 worlds
+- `hud.blood`: Unified `HitBox` layout, `ECO` toggle, overflow UI, `14D` consistency strip
+- `timer.blood`: Timer state machine with Pomodoro overflow & mood state
+- `journal.blood`: Persistent settings, epoch-day streaks, custom subjects, tasks, `14D` history
+- `c/platform_linux.c`: C11 X11 window host (`_NET_WM_ICON`, visibility), equal-power stereo audio mixer, micro-SFX, IPC & notifications
+- `extras/gnome-extension/vigil@ilyemir.github.io/`: Event-driven GNOME Shell 45–51 top-bar extension
+- `extras/waybar/`: Ready-to-use Waybar JSONC module & CSS

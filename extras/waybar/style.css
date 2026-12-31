@@ -1,0 +1,37 @@
+#custom-vigil {
+    padding: 0 10px;
+    color: #e5e5e5;
+    background: #0e0e11;
+    border-bottom: 1px solid #262626;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+}
+
+#custom-vigil.focus {
+    color: #f7f5f0;
+    border-bottom-color: #e85d3f;
+}
+
+#custom-vigil.deep_flow,
+#custom-vigil.overflow {
+    color: #f5b84c;
+    border-bottom-color: #f5b84c;
+}
+
+#custom-vigil.break {
+    color: #7db4b8;
+    border-bottom-color: #7db4b8;
+}
+
+#custom-vigil.paused,
+#custom-vigil.idle {
+    color: #9ca3af;
+}
+
+#custom-vigil.offline {
+    color: #52525b;
+}
+
+#custom-vigil.eco {
+    border-top: 1px solid #58b8b0;
+}

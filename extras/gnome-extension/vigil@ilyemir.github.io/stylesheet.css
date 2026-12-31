@@ -1,0 +1,42 @@
+.vigil-panel-box {
+    spacing: 5px;
+    padding: 0 4px;
+}
+
+.vigil-dot {
+    font-size: 9px;
+}
+
+.vigil-dot-focus {
+    color: #e85d3f;
+}
+
+.vigil-dot-deep,
+.vigil-dot-overflow {
+    color: #f5b84c;
+}
+
+.vigil-dot-break {
+    color: #7db4b8;
+}
+
+.vigil-dot-paused,
+.vigil-dot-idle {
+    color: #9ca3af;
+}
+
+.vigil-dot-offline {
+    color: #52525b;
+}
+
+.vigil-label {
+    font-family: "JetBrains Mono", "Liberation Mono", monospace;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.vigil-menu-summary {
+    font-family: "JetBrains Mono", "Liberation Mono", monospace;
+    font-size: 11px;
+    color: #a1a1aa;
+}
