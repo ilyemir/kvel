@@ -2,6 +2,19 @@
 
 All notable changes to VIGIL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) per [AGENTS.md](AGENTS.md).
 
+## [1.5.0] - 2027-01-01
+
+### Added
+- **First-Launch Onboarding Overlay (`hud.blood`, `main.blood`, `journal.blood`):**
+  - Automatically displays once on first launch (`has_seen_tutorial=0` in `vigil_blood.ini`; existing users with recorded sessions migrate as already seen).
+  - Compact 3-step dark obsidian overlay (`1/3` Welcome, `2/3` real Keyboard Shortcuts cheat sheet, `3/3` Worlds & Audio) in both English and Turkish (`EN` / `TR`).
+  - Full keyboard navigation (`Enter` / `Space` / `→` next, `←` back, `Esc` / `Q` dismiss immediately) with complete background keybind and hitbox isolation while open.
+  - Reopen anytime with `?`, `F1`, or clicking the compact `?` button in the top-right bar (`H` remains bound to Hide HUD).
+- **One-Click Windows Support & Packaging:**
+  - Native Win32 + `winmm` host (`c/platform_win.c`) with nearest-neighbor `StretchDIBits`, `F11` fullscreen, on-demand stereo `waveOut` mixer matching Linux (`420ms` equal-power crossfade, `43%` macro-offset decorrelation, break ducking, 4 micro-SFX, decoupled bell), executable-relative asset loading, and cross-platform config paths (`%APPDATA%\vigil\vigil_blood.ini`).
+  - Multi-size `assets/logo.ico` embedded in PE metadata via `package.blood`.
+  - Non-admin Inno Setup installer (`windows/vigil.iss`), self-contained one-click downloader/launcher (`windows/Install-VIGIL.bat`) with friendly error pauses, portable launcher (`windows/Launch-VIGIL.bat`), and automated `.github/workflows/release-windows.yml` GitHub Actions release pipeline.
+
 ## [1.4.0] - 2026-12-31
 
 ### Added

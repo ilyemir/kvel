@@ -4,12 +4,12 @@
 
 ## Key Facts
 - Repository: https://github.com/ilyemir/vigil
-- Version: `1.4.0`
+- Version: `1.5.0`
 - Author: Ramazan Emir Alkan (https://github.com/ilyemir)
 - Primary Language: Blood (v0.0.28) + small C11 platform shim (X11 + libpulse-simple)
 - Binary Size: ~570 KB (Linux x86-64, stripped)
 - License: MIT
-- Platforms: Linux x86-64 (X11 / XWayland + PulseAudio / PipeWire-Pulse)
+- Platforms: Linux x86-64 (X11 / XWayland + PulseAudio / PipeWire-Pulse) & Windows x86-64 (Win32 + `winmm`)
 
 ## Features
 - Six `640x360` pixel-art worlds with seamless `16.0s` loops (`32.0s` live rest cadence) verified by `blood test`: Campfire, Sakura (stop-and-go train), Dusk (smooth Lissajous moths), Midnight (untouched snow/beacon), Payphone (3-plane surface-terminated rain + `3:1` puddle ripples + calm booth), Shiro (unlit misty keep)
@@ -20,7 +20,9 @@
 - `Journal` drawer (`J`) with Knight rank/XP, custom subjects, session tasks, `14D` pixel consistency strip, session history, and 4-channel ambient mixer
 - Event-driven GNOME Shell top-bar extension (`vigil@ilyemir.github.io`), Waybar module (`--waybar`), tmux/Polybar status (`--status`), atomic `$XDG_RUNTIME_DIR/vigil-status.json` IPC, and remote CLI controls (`--toggle`, `--break`, `--done`, `--next-world`, `--eco-toggle`, `--show`)
 - On-demand `44.1 kHz` PulseAudio mixer with macro-offset stereo decorrelation, low-passed procedural micro-SFX, and muted-safe completion bell
-- Local study log (`~/.config/vigil_blood.ini`) with exact Howard Hinnant epoch-day streak tracking; bilingual UI (`EN` / `TR`)
+- First-launch 3-step minimalist onboarding overlay (`has_seen_tutorial` persisted; reopen with `?` or `F1`)
+- One-click Windows packaging (`c/platform_win.c`, `windows/vigil.iss`, `windows/Install-VIGIL.bat`, `windows/Launch-VIGIL.bat`, `.github/workflows/release-windows.yml`)
+- Local study log (`~/.config/vigil_blood.ini` / `%APPDATA%\vigil\vigil_blood.ini`) with exact Howard Hinnant epoch-day streak tracking; bilingual UI (`EN` / `TR`)
 
 ## Build & Run
 ```sh

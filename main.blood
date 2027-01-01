@@ -33,9 +33,19 @@ fn str_to_vec_u8(s: str) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
-fn prefs_path() -> str needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? "."
-    "$home/.config/vigil_blood.ini"
+fn prefs_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.len() > 0 {
+        return "$home/.config/vigil_blood.ini"
+    }
+    let appdata = std.sys.Env.var("APPDATA") ?? ""
+    if appdata.len() > 0 {
+        let dir = "$appdata/vigil"
+        std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        return "$dir/vigil_blood.ini"
+    }
+    let prof = std.sys.Env.var("USERPROFILE") ?? "."
+    "$prof/.vigil_blood.ini"
 }
 
 fn push_mixer_audio(mc: f32, mr: f32, mw: f32, mb: f32, volume_pct: u64, muted: bool, is_break: bool) needs { Platform } {
@@ -237,7 +247,7 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 0.0, 0, false, false)
-    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true)
+    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0)
     write_rgb_file("/tmp/vigil_v14_idle_campfire.rgb", dst)?
 
     // 2. Active Campfire: pure wallpaper + tiny bottom sliver
@@ -247,27 +257,32 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 1.0, 1, false, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0)
     write_rgb_file("/tmp/vigil_v14_active_campfire.rgb", dst)?
 
     // 3. Active Sakura: train paused mid-bridge!
     let b1 = load_scene_rgb(world_scene_path(1))
     render_world_frame(1, b1, mut dst, 5.5, false)
     apply_focus_atmosphere_ex(mut dst, 1.0, 1, true, false)
-    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, "", 0.0, 420, 336, today, true)
+    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, "", 0.0, 420, 336, today, true, false, 0)
     write_rgb_file("/tmp/vigil_v14_active_sakura.rgb", dst)?
 
     // 4. Campfire + Frosted Journal Drawer (Sessions tab showing 14-day pixel strip!)
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 0.35, 1, false, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 1, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, 560, 104, today, true)
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 1, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, 560, 104, today, true, false, 0)
     write_rgb_file("/tmp/vigil_v14_journal.rgb", dst)?
 
-    std.sys.Stdio.write_out("exported v1.4.0 HUD previews\n")?
+    render_world_frame(0, b0, mut dst, 2.0, false)
+    apply_focus_atmosphere_ex(mut dst, 0.0, 0, false, false)
+    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, true, 1)
+    write_rgb_file("/tmp/vigil_v15_tutorial.rgb", dst)?
+
+    std.sys.Stdio.write_out("exported v1.5.0 HUD previews\n")?
 }
 
 fn print_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("VIGIL v1.4.0 - Minimalist pixel-art study timer (Blood)\n\n")?
+    std.sys.Stdio.write_out("VIGIL v1.5.0 - Minimalist pixel-art study timer (Blood)\n\n")?
     std.sys.Stdio.write_out("Usage: vigil [OPTIONS]\n\n")?
     std.sys.Stdio.write_out("Launch Options:\n")?
     std.sys.Stdio.write_out("  --world <1-6|slug>   Select starting world (campfire, sakura, dusk, midnight, payphone, shiro)\n")?
@@ -349,7 +364,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             print_help()?
             return 0
         } else if a == "-v" || a == "--version" {
-            std.sys.Stdio.write_out("vigil 1.4.0\n")?
+            std.sys.Stdio.write_out("vigil 1.5.0\n")?
             return 0
         } else if a == "--waybar" {
             let _ = Platform.vigil_cli_print_status(1)
@@ -460,6 +475,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let task_typing: bool = false
     let task_draft: str = ""
     let hud_hidden: bool = opt_zen
+    let tutorial_open: bool = !journal.has_seen_tutorial && !opt_zen && !opt_start
+    let tutorial_step: u64 = 0
     let session_distractions: u64 = 0
 
     let timer = new_timer()
@@ -594,7 +611,29 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             } else if etype == 2 {
                 last_input_ms = now_ms
                 had_input = true
-                if journal_open && adding_subject {
+                if tutorial_open {
+                    let tkey = to_lower_ascii(arg)
+                    if arg == 27 || tkey == 113 {
+                        tutorial_open = false
+                        journal.has_seen_tutorial = true
+                        save_journal(ppath, journal)
+                        Platform.vigil_audio_sfx(1)
+                    } else if arg == 13 || arg == 32 || arg == 128 {
+                        if tutorial_step < 2 {
+                            tutorial_step += 1
+                        } else {
+                            tutorial_open = false
+                            journal.has_seen_tutorial = true
+                            save_journal(ppath, journal)
+                        }
+                        Platform.vigil_audio_sfx(1)
+                    } else if arg == 129 {
+                        if tutorial_step > 0 {
+                            tutorial_step -= 1
+                            Platform.vigil_audio_sfx(1)
+                        }
+                    }
+                } else if journal_open && adding_subject {
                     if arg == 27 {
                         adding_subject = false
                         subject_draft = ""
@@ -721,6 +760,14 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         Platform.vigil_audio_bell()
                     } else if key == 102 {
                         Platform.vigil_win_toggle_fullscreen()
+                    } else if arg == 63 || arg == 130 {
+                        tutorial_open = true
+                        tutorial_step = 0
+                        hud_hidden = false
+                        journal_open = false
+                        task_typing = false
+                        adding_subject = false
+                        Platform.vigil_audio_sfx(1)
                     } else if key == 43 || key == 61 {
                         vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
                         muted = false
@@ -742,10 +789,32 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
                 had_input = true
-                if hud_hidden {
+                if hud_hidden && !tutorial_open {
                     hud_hidden = false
                 } else {
-                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
+                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step)
+                    if tutorial_open {
+                        if act == ACT_TUT_SKIP {
+                            tutorial_open = false
+                            journal.has_seen_tutorial = true
+                            save_journal(ppath, journal)
+                            Platform.vigil_audio_sfx(1)
+                        } else if act == ACT_TUT_PREV {
+                            if tutorial_step > 0 {
+                                tutorial_step -= 1
+                            }
+                            Platform.vigil_audio_sfx(1)
+                        } else if act == ACT_TUT_NEXT {
+                            if tutorial_step < 2 {
+                                tutorial_step += 1
+                            } else {
+                                tutorial_open = false
+                                journal.has_seen_tutorial = true
+                                save_journal(ppath, journal)
+                            }
+                            Platform.vigil_audio_sfx(1)
+                        }
+                    } else {
                     if act != ACT_TASK_INPUT && act != ACT_TASK_ADD {
                         task_typing = false
                     }
@@ -836,6 +905,13 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         is_tr = !is_tr
                         journal.is_tr = is_tr
                         save_journal(ppath, journal)
+                        Platform.vigil_audio_sfx(1)
+                    } else if act == ACT_HELP {
+                        tutorial_open = true
+                        tutorial_step = 0
+                        journal_open = false
+                        task_typing = false
+                        adding_subject = false
                         Platform.vigil_audio_sfx(1)
                     } else if act == ACT_GOAL_DOWN {
                         let g = journal.daily_goal_mins
@@ -932,6 +1008,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         muted = false
                         push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                         Platform.vigil_audio_sfx(1)
+                    }
                     }
                 }
             }
@@ -1099,6 +1176,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 mouse_y,
                 today_ymd,
                 pulse_on,
+                tutorial_open,
+                tutorial_step,
             )
             Platform.vigil_win_present(buf_cur.view_of())
             last_disp_sec = disp_sec
@@ -1189,6 +1268,7 @@ test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, 
     let d = default_journal()
     assert d.subjects.len() == 5
     assert d.daily_goal_mins == 180
+    assert !d.has_seen_tutorial
     assert knight_level(0) == 1
     assert knight_level(15 * 3600) == 3
 
@@ -1198,6 +1278,7 @@ test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, 
         j.mode = 2
         j.is_tr = true
         j.eco_mode = true
+        j.has_seen_tutorial = true
         j.volume_pct = 72
         j.daily_goal_mins = 210
         assert journal_add_subject(mut j, "BLM2067")
@@ -1216,6 +1297,7 @@ test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, 
         assert loaded.mode == 2
         assert loaded.is_tr
         assert loaded.eco_mode
+        assert loaded.has_seen_tutorial
         assert loaded.volume_pct == 72
         assert loaded.daily_goal_mins == 210
         assert loaded.subjects.len() == 5
@@ -1239,42 +1321,54 @@ test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, 
         let _ = journal_delete_subject(mut solo, 0)
     }
     assert solo.subjects.len() == 1
+
+    let legacy = parse_journal("sessions=2\ntotal=3600\n")
+    assert legacy.has_seen_tutorial
 }
 
-test "hud hitboxes match bottom bar, ECO toggle, and journal drawer tabs" {
+test "hud hitboxes match bottom bar, ECO toggle, onboarding overlay, and journal drawer tabs" {
     let t = new_timer()
     let j = default_journal()
     let _ = journal_add_subject(mut j, "BLM2067")
     let _ = journal_add_task(mut j, "Sample task")
 
-    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false)
-    assert boxes_normal.len() == 17
+    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, false, 0)
+    assert boxes_normal.len() == 18
     for i in 0..boxes_normal.len() {
         let b = boxes_normal[i]
         let cx = b.x + b.w / 2
         let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false, false) == b.action
+        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false, false, false, 0) == b.action
     }
 
+    let boxes_tut0 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 0)
+    assert boxes_tut0.len() == 2
+    for i in 0..boxes_tut0.len() {
+        let b = boxes_tut0[i]
+        assert hit_test_hud(b.x + b.w / 2, b.y + b.h / 2, t, j, 55, true, false, 1.0, false, 0, false, false, true, 0) == b.action
+    }
+    let boxes_tut1 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 1)
+    assert boxes_tut1.len() == 3
+
     for tab in 0..3u64 {
-        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false)
-        assert boxes_j.len() > 27
+        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false, false, 0)
+        assert boxes_j.len() > 28
         for i in 0..boxes_j.len() {
             let b = boxes_j[i]
             let cx = b.x + b.w / 2
             let cy = b.y + b.h / 2
-            assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, tab, false, false) == b.action
+            assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, tab, false, false, false, 0) == b.action
         }
     }
-    let boxes_add = build_hud_boxes(t, j, 55, true, false, 1.0, true, 0, true, false)
+    let boxes_add = build_hud_boxes(t, j, 55, true, false, 1.0, true, 0, true, false, false, 0)
     for i in 0..boxes_add.len() {
         let b = boxes_add[i]
         let cx = b.x + b.w / 2
         let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, 0, true, false) == b.action
+        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, 0, true, false, false, 0) == b.action
     }
 
-    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true)
+    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true, false, 0)
     assert boxes_hid.len() == 0
 }
 

@@ -100,15 +100,23 @@ Every world loops seamlessly every **`16.0s`** with quiet study-friendly rest in
 
 ### Prebuilt Linux Release (Recommended)
 
-Download `vigil-v1.4.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
+Download `vigil-v1.5.0-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/vigil/releases):
 
 ```bash
-tar -xzf vigil-v1.4.0-linux-x86_64.tar.gz
-cd vigil-v1.4.0-linux-x86_64
+tar -xzf vigil-v1.5.0-linux-x86_64.tar.gz
+cd vigil-v1.5.0-linux-x86_64
 ./install.sh
 ```
 
 `install.sh` installs the binary, scenes, audio, Waybar snippet, icons, desktop launcher, and GNOME Shell top-bar extension (`--desktop`, `--no-desktop`, `--no-gnome-bar`, and `--uninstall` are supported).
+
+### For Windows Users (No Setup Required)
+
+1. Open the [latest VIGIL release](https://github.com/ilyemir/vigil/releases/latest).
+2. Download **`vigil-v1.5.0-windows-setup.exe`** (or **`Install-VIGIL.bat`** from the repo's `windows/` folder — no admin rights or command prompt needed).
+3. Double-click the downloaded file to install VIGIL, create Desktop and Start Menu shortcuts, and launch it right away.
+
+*Using the portable `.zip` instead?* Right-click the zip, choose **Extract All**, open the folder, and double-click **`Launch-VIGIL.bat`** (or `vigil.exe`).
 
 ### Build from Source
 
@@ -138,6 +146,7 @@ blood build -o vigil
 | `N` | Jump straight into adding a task |
 | `E` | Toggle `ECO` battery-saver mode |
 | `H` | Toggle HUD-free wallpaper mode |
+| `?` / `F1` | Open quick-start guide |
 | `M` / `+` / `-` | Toggle sound or adjust volume (scroll wheel also works) |
 | `D` | Log a distraction |
 | `L` | Switch English / Turkish |

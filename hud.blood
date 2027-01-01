@@ -20,6 +20,7 @@ pub const ACT_SUBJ_DEL: u64 = 23
 pub const ACT_SUBJ_INPUT: u64 = 24
 pub const ACT_SUBJ_CONFIRM: u64 = 25
 pub const ACT_ECO: u64 = 26
+pub const ACT_HELP: u64 = 27
 
 pub const ACT_SUBJ_BASE: u64 = 30
 
@@ -37,6 +38,15 @@ pub const ACT_TASK_DEL_BASE: u64 = 60
 pub const ACT_CH_DOWN_BASE: u64 = 70
 pub const ACT_CH_UP_BASE: u64 = 80
 pub const ACT_MIX_PRESET: u64 = 85
+
+pub const ACT_TUT_NEXT: u64 = 90
+pub const ACT_TUT_PREV: u64 = 91
+pub const ACT_TUT_SKIP: u64 = 92
+
+pub const TUT_X: i64 = 136
+pub const TUT_Y: i64 = 72
+pub const TUT_W: i64 = 368
+pub const TUT_H: i64 = 204
 
 pub const DRAWER_X: i64 = 384
 pub const DRAWER_Y: i64 = 30
@@ -113,8 +123,32 @@ pub fn build_hud_boxes(
     journal_tab: u64,
     adding_subject: bool,
     hud_hidden: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
 ) -> Vec<HitBox> {
-    let boxes = Vec.with_capacity<HitBox>(50)
+    let boxes = Vec.with_capacity<HitBox>(52)
+    if tutorial_open {
+        let by = TUT_Y + TUT_H - 28
+        let skip_lbl = if is_tr { "ATLA [ESC]" } else { "SKIP [ESC]" }
+        let sw = text_width(skip_lbl, 1) + 10
+        boxes.push(HitBox { x: TUT_X + 14, y: by, w: sw, h: 16, action: ACT_TUT_SKIP, label: skip_lbl })
+
+        let next_lbl = if tutorial_step >= 2 {
+            if is_tr { "BASLA [ENTER]" } else { "START [ENTER]" }
+        } else {
+            if is_tr { "ILERI [ENTER]" } else { "NEXT [ENTER]" }
+        }
+        let nw = text_width(next_lbl, 1) + 12
+        let nx = TUT_X + TUT_W - 14 - nw
+        boxes.push(HitBox { x: nx, y: by, w: nw, h: 16, action: ACT_TUT_NEXT, label: next_lbl })
+
+        if tutorial_step > 0 {
+            let prev_lbl = if is_tr { "GERI" } else { "BACK" }
+            let pw = text_width(prev_lbl, 1) + 10
+            boxes.push(HitBox { x: nx - 8 - pw, y: by, w: pw, h: 16, action: ACT_TUT_PREV, label: prev_lbl })
+        }
+        return boxes
+    }
     if hud_hidden {
         return boxes
     }
@@ -130,6 +164,11 @@ pub fn build_hud_boxes(
         }
 
         let rx: i64 = SCENE_W.to_i64() - 16
+        let hw: i64 = 13
+        rx -= hw
+        boxes.push(HitBox { x: rx, y: 8, w: hw, h: 17, action: ACT_HELP, label: "?" })
+
+        rx -= 4
         let lang_lbl = if is_tr { "TR" } else { "EN" }
         let lw = text_width(lang_lbl, 1) + 8
         rx -= lw
@@ -303,8 +342,10 @@ pub fn hit_test_hud(
     journal_tab: u64,
     adding_subject: bool,
     hud_hidden: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
 ) -> u64 {
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
+    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step)
     for i in 0..boxes.len() {
         if inside(boxes[i], mx, my) {
             return boxes[i].action
@@ -364,8 +405,10 @@ pub fn draw_hud(
     hover_y: i64,
     today_ymd: u64,
     pulse_on: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
 ) {
-    if hud_hidden {
+    if hud_hidden && !tutorial_open {
         return
     }
 
@@ -382,7 +425,7 @@ pub fn draw_hud(
     let rim_a = if w.light_sky { 0.24 } else { 0.16 }
     let top_a = if journal_open { 1.0 } else { show_chrome }
 
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden)
+    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, false, 0)
 
     // 1. Floating top-left worlds & top-right utility strip
     if top_a > 0.05 {
@@ -793,6 +836,108 @@ pub fn draw_hud(
             } else {
                 draw_text(mut buf, DRAWER_IX, 315, "SPACE: RUN  E: ECO  H: HIDE HUD", 1, dim, 0.80, false)
                 draw_text(mut buf, DRAWER_IX, 327, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.80, false)
+            }
+        }
+    }
+
+    if tutorial_open {
+        let t_boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, true, tutorial_step)
+        fill_rect(mut buf, 0, 0, SCENE_W.to_i64(), SCENE_H.to_i64(), 0x050609, 0.48)
+        frosted_panel_ex(mut buf, TUT_X, TUT_Y, TUT_W, TUT_H, glass_tint, 0.82, 5, 0.24, eco)
+
+        let step_num = tutorial_step + 1
+        let title = if tutorial_step == 0 {
+            if is_tr { "VIGIL REHBERI" } else { "WELCOME TO VIGIL" }
+        } else if tutorial_step == 1 {
+            if is_tr { "KLAVYE KISAYOLLARI" } else { "KEYBOARD SHORTCUTS" }
+        } else {
+            if is_tr { "DUNYALAR VE SES" } else { "WORLDS AND AUDIO" }
+        }
+        draw_text(mut buf, TUT_X + 16, TUT_Y + 14, title, 1, fg, 0.98, false)
+        let cnt_lbl = "$step_num/3"
+        draw_text(mut buf, TUT_X + TUT_W - 16 - text_width(cnt_lbl, 1), TUT_Y + 14, cnt_lbl, 1, accent, 0.96, false)
+
+        for seg in 0..3u64 {
+            let sx = TUT_X + 16 + seg.to_i64() * 114
+            fill_rect(mut buf, sx, TUT_Y + 26, 108, 2, if seg <= tutorial_step { accent } else { 0xFFFFFF }, if seg <= tutorial_step { 0.95 } else { 0.14 })
+        }
+
+        let lx = TUT_X + 16
+        let rx = TUT_X + 190
+        let ly = TUT_Y + 42
+
+        if tutorial_step == 0 {
+            if is_tr {
+                draw_text(mut buf, lx, ly, "PIKSEL SANATLI SESSIZ ODAK ZAMANLAYICISI.", 1, fg, 0.95, false)
+                draw_text(mut buf, lx, ly + 16, "FLOWMODORO (FLOW) VE POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
+                draw_text(mut buf, lx, ly + 29, "ASIM KORUMASI (+MM:SS) ILE BOLUNMEDEN CALIS.", 1, dim, 0.92, false)
+                draw_text(mut buf, lx, ly + 50, "CALISMA GUNLUGU: J   GOREV EKLE: N", 1, w.accent_alt, 0.94, false)
+                draw_text(mut buf, lx, ly + 68, "BASLAMAK ICIN SPACE TUSUNA BAS.", 1, fg, 0.92, false)
+                draw_text(mut buf, lx, ly + 81, "KONTROLLER KENDILIGINDEN GIZLENIR.", 1, dim, 0.88, false)
+            } else {
+                draw_text(mut buf, lx, ly, "A CALM PIXEL-ART FOCUS SANCTUARY.", 1, fg, 0.95, false)
+                draw_text(mut buf, lx, ly + 16, "FLOWMODORO (FLOW) AND POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
+                draw_text(mut buf, lx, ly + 29, "WITH OVERFLOW (+MM:SS) SO FOCUS STAYS INTACT.", 1, dim, 0.92, false)
+                draw_text(mut buf, lx, ly + 50, "STUDY JOURNAL: J   ADD TASK: N", 1, w.accent_alt, 0.94, false)
+                draw_text(mut buf, lx, ly + 68, "PRESS SPACE TO START FOCUSING.", 1, fg, 0.92, false)
+                draw_text(mut buf, lx, ly + 81, "CONTROLS FADE OUT AUTOMATICALLY.", 1, dim, 0.88, false)
+            }
+        } else if tutorial_step == 1 {
+            if is_tr {
+                draw_text(mut buf, lx, ly, "SPACE   BASLA / DUR", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 18, "TAB     MOD DEGISTIR", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 36, "B       MOLA BASLAT", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 54, "J / N   GUNLUK / GOREV", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 72, "D       DIKKAT DAGILDI", 1, fg, 0.94, false)
+
+                draw_text(mut buf, rx, ly, "M / +-  SES / SEVIYE", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 18, "E       EKO PIL MODU", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 36, "H       ARAYUZ GIZLE", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 54, "L / F   DIL / TAM EKRAN", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 72, "ESC / Q KAPAT / CIKIS", 1, dim, 0.94, false)
+            } else {
+                draw_text(mut buf, lx, ly, "SPACE   START / PAUSE", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 18, "TAB     CYCLE MODE", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 36, "B       START BREAK", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 54, "J / N   JOURNAL / TASK", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 72, "D       DISTRACTION", 1, fg, 0.94, false)
+
+                draw_text(mut buf, rx, ly, "M / +-  MUTE / VOLUME", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 18, "E       ECO MODE", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 36, "H       HIDE HUD", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 54, "L / F   LANG / FULL", 1, dim, 0.94, false)
+                draw_text(mut buf, rx, ly + 72, "ESC / Q CLOSE / QUIT", 1, dim, 0.94, false)
+            }
+        } else {
+            if is_tr {
+                draw_text(mut buf, lx, ly, "DUNYA DEGISTIRMEK ICIN 1-6 TUSLARINA BAS:", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 17, "1 KAMP      2 KOPRU     3 TEPE", 1, w.accent_alt, 0.92, false)
+                draw_text(mut buf, lx, ly + 30, "4 GECE      5 KULUBE    6 HISAR", 1, w.accent_alt, 0.92, false)
+                draw_text(mut buf, lx, ly + 51, "SES KAPALI BASLAR. M ILE AC VEYA", 1, dim, 0.90, false)
+                draw_text(mut buf, lx, ly + 64, "J - MIKSER ILE 4 KANALI KARISTIR.", 1, dim, 0.90, false)
+                draw_text(mut buf, lx, ly + 85, "BU REHBERI ? VEYA F1 ILE TEKRAR AC.", 1, fg, 0.88, false)
+            } else {
+                draw_text(mut buf, lx, ly, "PRESS 1-6 OR CLICK TOP BAR TO SWITCH WORLDS:", 1, fg, 0.94, false)
+                draw_text(mut buf, lx, ly + 17, "1 CAMPFIRE  2 SAKURA    3 DUSK", 1, w.accent_alt, 0.92, false)
+                draw_text(mut buf, lx, ly + 30, "4 MIDNIGHT  5 PAYPHONE  6 SHIRO", 1, w.accent_alt, 0.92, false)
+                draw_text(mut buf, lx, ly + 51, "AUDIO STARTS MUTED. PRESS M OR OPEN", 1, dim, 0.90, false)
+                draw_text(mut buf, lx, ly + 64, "J - MIXER TO BLEND AMBIENT STEMS.", 1, dim, 0.90, false)
+                draw_text(mut buf, lx, ly + 85, "REOPEN THIS GUIDE ANYTIME WITH ? OR F1.", 1, fg, 0.88, false)
+            }
+        }
+
+        fill_rect(mut buf, TUT_X + 14, TUT_Y + TUT_H - 36, TUT_W - 28, 1, 0xFFFFFF, 0.14)
+        for i in 0..t_boxes.len() {
+            let b = t_boxes[i]
+            let is_hover = inside(b, hover_x, hover_y)
+            let is_next = b.action == ACT_TUT_NEXT
+            let tw = text_width(b.label, 1)
+            let tx = b.x + (b.w - tw) / 2
+            draw_text(mut buf, tx, b.y + 4, b.label, 1, if is_next || is_hover { fg } else { dim }, 0.96, false)
+            if is_next {
+                fill_rect(mut buf, tx, b.y + 13, tw, 1, accent, 0.95)
+            } else if is_hover {
+                fill_rect(mut buf, tx, b.y + 13, tw, 1, fg, 0.60)
             }
         }
     }

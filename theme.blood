@@ -157,6 +157,14 @@ pub fn world_scene_path(idx: u64) -> str needs { std.sys.Env, std.sys.Fs } {
     if rel_ok {
         return rel
     }
+    let local_app = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    if local_app.len() > 0 {
+        let win_path = "$local_app/VIGIL/assets/scenes/${w.slug}.rgb"
+        let win_ok = std.sys.Fs.exists(win_path) catch { _ => false }
+        if win_ok {
+            return win_path
+        }
+    }
     let home = std.sys.Env.var("HOME") ?? "."
     "$home/.local/share/vigil/assets/scenes/${w.slug}.rgb"
 }

@@ -1,0 +1,78 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM (clang + lld-link)
+        shell: pwsh
+        run: |
+          winget install --id LLVM.LLVM -e --silent
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install Blood toolchain
+        shell: pwsh
+        run: |
+          iex ((New-Object System.Net.WebClient).DownloadString('https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1'))
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Check, test, and build vigil.exe
+        shell: pwsh
+        run: |
+          blood check
+          blood test
+          blood build -o vigil.exe
+          .\vigil.exe --smoke-test
+
+      - name: Determine release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { "v1.5.0" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $dir = "dist/vigil-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "$dir/assets/scenes", "$dir/assets/audio" | Out-Null
+          Copy-Item vigil.exe, README.md, CHANGELOG.md, CREDITS.md, LICENSE, windows/Launch-VIGIL.bat -Destination $dir
+          Copy-Item assets/scenes/*.rgb -Destination "$dir/assets/scenes"
+          Copy-Item assets/audio/*.pcm -Destination "$dir/assets/audio"
+          Copy-Item assets/logo.ico, assets/logo.png -Destination "$dir/assets"
+          Compress-Archive -Path $dir -DestinationPath "dist/vigil-$tag-windows-x86_64.zip" -Force
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.tag }}".TrimStart('v')
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" windows\vigil.iss
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vigil-windows
+          path: dist/vigil-*-windows-*
+
+      - name: Attach Windows assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          gh release upload $tag "dist/vigil-$tag-windows-x86_64.zip" "dist/vigil-$tag-windows-setup.exe" --clobber

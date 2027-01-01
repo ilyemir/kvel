@@ -921,6 +921,12 @@ uint32_t vigil_win_poll_event(void) {
                 push_ev((2u << 24) | 13u);
             } else if (ks == XK_Tab) {
                 push_ev((2u << 24) | 9u);
+            } else if (ks == XK_Right) {
+                push_ev((2u << 24) | 128u);
+            } else if (ks == XK_Left) {
+                push_ev((2u << 24) | 129u);
+            } else if (ks == XK_F1) {
+                push_ev((2u << 24) | 130u);
             } else if (ks == XK_F11) {
                 toggle_fullscreen_x11();
             } else if (n == 1 && (unsigned char)kbuf[0] >= 32 && (unsigned char)kbuf[0] < 127) {
