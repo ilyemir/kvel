@@ -1,13 +1,12 @@
 {
-    // Drop into ~/.config/waybar/config.jsonc inside your modules block:
-    "custom/vigil": {
-        "exec": "vigil --waybar",
+    "custom/kvel": {
+        "exec": "kvel --waybar",
         "return-type": "json",
         "interval": 1,
         "format": "● {}",
-        "on-click": "vigil --toggle",
-        "on-click-right": "vigil --break",
-        "on-click-middle": "vigil --next-world",
+        "on-click": "kvel --toggle",
+        "on-click-right": "kvel --break",
+        "on-click-middle": "kvel --next-world",
         "tooltip": true
     }
 }

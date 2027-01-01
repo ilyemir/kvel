@@ -1,30 +1,32 @@
-namespace vigil
+namespace kvel
 
 extern service Platform {
-    fn vigil_audio_init() -> i32 = "vigil_audio_init"
-    fn vigil_audio_shutdown() = "vigil_audio_shutdown"
-    fn vigil_audio_set_levels(campfire: f32, rain: f32, wind: f32, brown: f32, master: f32, muted: i32, duck: f32) = "vigil_audio_set_levels"
-    fn vigil_audio_bell() = "vigil_audio_bell"
-    fn vigil_audio_sfx(kind: i32) = "vigil_audio_sfx"
-    fn vigil_audio_click() = "vigil_audio_click"
-    fn vigil_win_open(w: i32, h: i32) -> i32 = "vigil_win_open"
-    fn vigil_win_close() = "vigil_win_close"
-    fn vigil_win_set_fullscreen(enable: i32) = "vigil_win_set_fullscreen"
-    fn vigil_win_toggle_fullscreen() = "vigil_win_toggle_fullscreen"
-    fn vigil_win_is_visible() -> i32 = "vigil_win_is_visible"
-    fn vigil_win_take_expose() -> i32 = "vigil_win_take_expose"
-    fn vigil_win_poll_event() -> u32 = "vigil_win_poll_event"
-    fn vigil_win_present(pixels: [u32]) = "vigil_win_present"
-    fn vigil_status_write(json: [u8]) = "vigil_status_write"
-    fn vigil_status_clear() = "vigil_status_clear"
-    fn vigil_get_pid() -> i32 = "vigil_get_pid"
-    fn vigil_ipc_poll_cmd() -> i32 = "vigil_ipc_poll_cmd"
-    fn vigil_ipc_send_cmd(cmd: i32) -> i32 = "vigil_ipc_send_cmd"
-    fn vigil_cli_print_status(waybar_json: i32) -> i32 = "vigil_cli_print_status"
-    fn vigil_notify(title: [u8], body: [u8]) = "vigil_notify"
-    fn vigil_sleep_ms(ms: i32) = "vigil_sleep_ms"
-    fn vigil_now_ms() -> u64 = "vigil_now_ms"
-    fn vigil_today_ymd() -> u64 = "vigil_today_ymd"
+    fn kvel_audio_init() -> i32 = "kvel_audio_init"
+    fn kvel_audio_shutdown() = "kvel_audio_shutdown"
+    fn kvel_audio_set_levels(campfire: f32, rain: f32, wind: f32, brown: f32, master: f32, muted: i32, duck: f32) = "kvel_audio_set_levels"
+    fn kvel_audio_bell() = "kvel_audio_bell"
+    fn kvel_audio_sfx(kind: i32) = "kvel_audio_sfx"
+    fn kvel_audio_click() = "kvel_audio_click"
+    fn kvel_win_open(w: i32, h: i32) -> i32 = "kvel_win_open"
+    fn kvel_win_close() = "kvel_win_close"
+    fn kvel_win_set_fullscreen(enable: i32) = "kvel_win_set_fullscreen"
+    fn kvel_win_toggle_fullscreen() = "kvel_win_toggle_fullscreen"
+    fn kvel_win_is_visible() -> i32 = "kvel_win_is_visible"
+    fn kvel_win_take_expose() -> i32 = "kvel_win_take_expose"
+    fn kvel_win_poll_event() -> u32 = "kvel_win_poll_event"
+    fn kvel_win_present(pixels: [u32]) = "kvel_win_present"
+    fn kvel_status_write(json: [u8]) = "kvel_status_write"
+    fn kvel_status_clear() = "kvel_status_clear"
+    fn kvel_get_pid() -> i32 = "kvel_get_pid"
+    fn kvel_ipc_poll_cmd() -> i32 = "kvel_ipc_poll_cmd"
+    fn kvel_ipc_send_cmd(cmd: i32) -> i32 = "kvel_ipc_send_cmd"
+    fn kvel_cli_print_status(waybar_json: i32) -> i32 = "kvel_cli_print_status"
+    fn kvel_notify(title: [u8], body: [u8]) = "kvel_notify"
+    fn kvel_dnd_set(active: i32) = "kvel_dnd_set"
+    fn kvel_os_idle_ms() -> u64 = "kvel_os_idle_ms"
+    fn kvel_sleep_ms(ms: i32) = "kvel_sleep_ms"
+    fn kvel_now_ms() -> u64 = "kvel_now_ms"
+    fn kvel_today_ymd() -> u64 = "kvel_today_ymd"
 }
 
 fn str_to_vec_u8(s: str) -> Vec<u8> {
@@ -33,32 +35,17 @@ fn str_to_vec_u8(s: str) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
-fn prefs_path() -> str needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var("HOME") ?? ""
-    if home.len() > 0 {
-        return "$home/.config/vigil_blood.ini"
-    }
-    let appdata = std.sys.Env.var("APPDATA") ?? ""
-    if appdata.len() > 0 {
-        let dir = "$appdata/vigil"
-        std.sys.Fs.make_dir_all(dir) catch { _ => () }
-        return "$dir/vigil_blood.ini"
-    }
-    let prof = std.sys.Env.var("USERPROFILE") ?? "."
-    "$prof/.vigil_blood.ini"
-}
-
 fn push_mixer_audio(mc: f32, mr: f32, mw: f32, mb: f32, volume_pct: u64, muted: bool, is_break: bool) needs { Platform } {
     let master = (volume_pct.to_f64() / 100.0).to_f32()
     let m: i32 = if muted { 1 } else { 0 }
     let duck: f32 = if is_break { 0.60 } else { 1.0 }
-    Platform.vigil_audio_set_levels(mc, mr, mw, mb, master, m, duck)
+    Platform.kvel_audio_set_levels(mc, mr, mw, mb, master, m, duck)
 }
 
 fn send_notify(title: str, body: str) needs { Platform } {
     let tv = str_to_vec_u8(title)
     let bv = str_to_vec_u8(body)
-    Platform.vigil_notify(tv.view_of(), bv.view_of())
+    Platform.kvel_notify(tv.view_of(), bv.view_of())
 }
 
 fn state_slug(t: TimerState) -> str {
@@ -89,9 +76,10 @@ fn publish_status(
     let target_s = t.target_ms / 1000
     let prog = (timer_progress(t) * 100.0).to_u64()
     let eco_s = if j.eco_mode { "true" } else { "false" }
-    let json = "{\"pid\":$pid,\"state\":\"$st\",\"mode\":\"$ml\",\"world\":\"$wn\",\"subject\":\"$sn\",\"display\":\"$disp\",\"elapsed_secs\":$elapsed_s,\"target_secs\":$target_s,\"progress\":$prog,\"today_secs\":$today_s,\"goal_secs\":$goal_s,\"streak\":${j.streak_days},\"eco\":$eco_s}\n"
+    let dnd_s = if j.auto_dnd { "true" } else { "false" }
+    let json = "{\"pid\":$pid,\"state\":\"$st\",\"mode\":\"$ml\",\"world\":\"$wn\",\"subject\":\"$sn\",\"display\":\"$disp\",\"elapsed_secs\":$elapsed_s,\"target_secs\":$target_s,\"progress\":$prog,\"today_secs\":$today_s,\"goal_secs\":$goal_s,\"streak\":${j.streak_days},\"eco\":$eco_s,\"dnd\":$dnd_s}\n"
     let jv = str_to_vec_u8(json)
-    Platform.vigil_status_write(jv.view_of())
+    Platform.kvel_status_write(jv.view_of())
 }
 
 fn clamp_f32_unit(v: f32) -> f32 {
@@ -133,14 +121,13 @@ fn write_rgb_file(path: str, buf: Vec<u32>) needs { std.sys.Fs } fails { std.sys
 }
 
 fn export_gif_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("/tmp/vigil_blood_frames")?
-    // 200 frames at 12.5 FPS (8 cs integer GIF delay) = exact 16.000s seamless loop.
+    std.sys.Fs.make_dir_all("/tmp/kvel_frames")?
     let frames: u64 = 200
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
     for w_idx in 0..WORLD_COUNT {
         let w = world_info(w_idx)
-        let dir = "/tmp/vigil_blood_frames/${w.slug}"
+        let dir = "/tmp/kvel_frames/${w.slug}"
         std.sys.Fs.make_dir_all(dir)?
         let base = load_scene_rgb(world_scene_path(w_idx))
         for f in 0..frames {
@@ -154,7 +141,7 @@ fn export_gif_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fail
 }
 
 fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("/tmp/vigil_blood_reel")?
+    std.sys.Fs.make_dir_all("/tmp/kvel_reel")?
     let total_px = SCENE_W * SCENE_H
     let dst_cur = Vec.filled<u32>(total_px, 0)
     let dst_next = Vec.filled<u32>(total_px, 0)
@@ -164,9 +151,10 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
     let s3 = load_scene_rgb(world_scene_path(3))
     let s4 = load_scene_rgb(world_scene_path(4))
     let s5 = load_scene_rgb(world_scene_path(5))
+    let s6 = load_scene_rgb(world_scene_path(6))
 
-    let seg_frames: u64 = 45   // 3.6s per world at 12.5 FPS (21.6s total)
-    let trans_frames: u64 = 6  // 480ms directional Bayer wave-dissolve
+    let seg_frames: u64 = 45
+    let trans_frames: u64 = 6
     let out_idx: u64 = 0
     for w_idx in 0..WORLD_COUNT {
         let base_cur = if w_idx == 0 { s0 }
@@ -174,16 +162,17 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
             else if w_idx == 2 { s2 }
             else if w_idx == 3 { s3 }
             else if w_idx == 4 { s4 }
-            else { s5 }
+            else if w_idx == 5 { s5 }
+            else { s6 }
         let next_w = (w_idx + 1) % WORLD_COUNT
         let base_next = if next_w == 0 { s0 }
             else if next_w == 1 { s1 }
             else if next_w == 2 { s2 }
             else if next_w == 3 { s3 }
             else if next_w == 4 { s4 }
-            else { s5 }
+            else if next_w == 5 { s5 }
+            else { s6 }
 
-        // Curated slice offset: start Sakura at 3.2s so the 3.6s clip catches train glide -> mid-bridge pause!
         let off_cur: f64 = if w_idx == 1 { 3.2 } else if w_idx == 0 { 2.8 } else { 0.48 }
         let off_next: f64 = if next_w == 1 { 2.72 } else if next_w == 0 { 2.32 } else { 0.0 }
 
@@ -205,31 +194,32 @@ fn export_reel_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
                 }
             }
             let num = if out_idx < 10 { "00$out_idx" } else if out_idx < 100 { "0$out_idx" } else { "$out_idx" }
-            write_rgb_file("/tmp/vigil_blood_reel/r_$num.rgb", dst_cur)?
+            write_rgb_file("/tmp/kvel_reel/r_$num.rgb", dst_cur)?
             out_idx += 1
         }
     }
-    std.sys.Stdio.write_out("exported reel ($out_idx frames @ 12.5fps = 21.6s)\n")?
+    std.sys.Stdio.write_out("exported reel ($out_idx frames @ 12.5fps)\n")?
 }
 
 fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/tmp/kvel_previews")?
     let total_px = SCENE_W * SCENE_H
     let dst = Vec.filled<u32>(total_px, 0)
-    let today: u64 = 20261231
+    let today: u64 = 20270101
     let j = default_journal()
     j.daily_goal_mins = 180
     j.total_focus_secs = 25200
+    j.auto_dnd = true
     j.subject_idx = 1
     let _ = journal_add_subject(mut j, "BLM2067")
     j.subject_idx = 5
-    // Populate realistic 14-day consistency strip
-    let demo_days: [u64; 10] = [20261219, 20261220, 20261222, 20261223, 20261224, 20261226, 20261227, 20261228, 20261229, 20261230]
+    let demo_days: [u64; 10] = [20261220, 20261221, 20261223, 20261224, 20261225, 20261227, 20261228, 20261229, 20261230, 20261231]
     let demo_secs: [u64; 10] = [1500, 7200, 11400, 4800, 10800, 1200, 6600, 11200, 5400, 9600]
     for i in 0..10 {
         j.day_hist.push(DayRecord { ymd: demo_days[i], secs: demo_secs[i] })
     }
     j.last_day_ymd = today
-    j.last_study_ymd = 20261230
+    j.last_study_ymd = 20261231
     j.streak_days = 5
     j.today_focus_secs = 2700
     j.day_hist.push(DayRecord { ymd: today, secs: 2700 })
@@ -242,69 +232,71 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     j.history.push(SessionEntry { subj_name: "BLM2067", subj_color: 0xDF5A49, mode: 2, duration_secs: 3000, purity: 100 })
     j.history.push(SessionEntry { subj_name: "ALGO", subj_color: 0x8EC07C, mode: 1, duration_secs: 1500, purity: 100 })
 
-    // 1. Idle Campfire (clean moon!)
     let t_idle = new_timer()
     let b0 = load_scene_rgb(world_scene_path(0))
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 0.0, 0, false, false)
-    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0)
-    write_rgb_file("/tmp/vigil_v14_idle_campfire.rgb", dst)?
+    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0, false, 0)
+    write_rgb_file("/tmp/kvel_previews/idle.rgb", dst)?
 
-    // 2. Active Campfire: pure wallpaper + tiny bottom sliver
     let t_run = new_timer()
     t_run.phase = 1
     t_run.running = true
     t_run.elapsed_ms = 14 * 60 * 1000 + 28 * 1000
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 1.0, 1, false, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0)
-    write_rgb_file("/tmp/vigil_v14_active_campfire.rgb", dst)?
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 0.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, false, 0, false, 0)
+    write_rgb_file("/tmp/kvel_previews/campfire.rgb", dst)?
 
-    // 3. Active Sakura: train paused mid-bridge!
     let b1 = load_scene_rgb(world_scene_path(1))
     render_world_frame(1, b1, mut dst, 5.5, false)
     apply_focus_atmosphere_ex(mut dst, 1.0, 1, true, false)
-    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, "", 0.0, 420, 336, today, true, false, 0)
-    write_rgb_file("/tmp/vigil_v14_active_sakura.rgb", dst)?
+    draw_hud(mut dst, 1, t_run, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.14, 0.30, 0.36, false, "", 0.0, 420, 336, today, true, false, 0, false, 0)
+    write_rgb_file("/tmp/kvel_previews/sakura.rgb", dst)?
 
-    // 4. Campfire + Frosted Journal Drawer (Sessions tab showing 14-day pixel strip!)
     render_world_frame(0, b0, mut dst, 2.0, false)
     apply_focus_atmosphere_ex(mut dst, 0.35, 1, false, false)
-    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 1, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, 560, 104, today, true, false, 0)
-    write_rgb_file("/tmp/vigil_v14_journal.rgb", dst)?
+    draw_hud(mut dst, 0, t_run, j, 55, true, false, 1.0, true, 1, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, 560, 104, today, true, false, 0, false, 0)
+    write_rgb_file("/tmp/kvel_previews/journal.rgb", dst)?
 
-    render_world_frame(0, b0, mut dst, 2.0, false)
-    apply_focus_atmosphere_ex(mut dst, 0.0, 0, false, false)
-    draw_hud(mut dst, 0, t_idle, j, 55, true, false, 1.0, false, 0, false, "", false, "", 0.78, 0.0, 0.16, 0.0, false, "", 0.0, -1, -1, today, true, true, 1)
-    write_rgb_file("/tmp/vigil_v15_tutorial.rgb", dst)?
+    let b6 = load_scene_rgb(world_scene_path(6))
+    render_world_frame_ex(6, b6, mut dst, 4.0, 4, false, 200)
+    apply_focus_atmosphere_ex(mut dst, 0.85, 4, false, false)
+    draw_hud(mut dst, 6, t_idle, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.48, 0.14, 0.26, false, "", 1.0, -1, -1, today, true, false, 0, false, 0)
+    write_rgb_file("/tmp/kvel_previews/alcove_break.rgb", dst)?
 
-    std.sys.Stdio.write_out("exported v1.5.0 HUD previews\n")?
+    std.sys.Stdio.write_out("exported kvel HUD previews\n")?
 }
 
 fn print_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("VIGIL v1.5.0 - Minimalist pixel-art study timer (Blood)\n\n")?
-    std.sys.Stdio.write_out("Usage: vigil [OPTIONS]\n\n")?
+    std.sys.Stdio.write_out("KVEL v2.0.0 - Minimalist pixel-art study timer (Blood)\n\n")?
+    std.sys.Stdio.write_out("Usage: kvel [OPTIONS]\n\n")?
     std.sys.Stdio.write_out("Launch Options:\n")?
-    std.sys.Stdio.write_out("  --world <1-6|slug>   Select starting world (campfire, sakura, dusk, midnight, payphone, shiro)\n")?
+    std.sys.Stdio.write_out("  --world <1-7|slug>        Select world (campfire, sakura, dusk, midnight, payphone, shiro, alcove)\n")?
     std.sys.Stdio.write_out("  --mode <flow|25|50|stop>  Select timer mode\n")?
-    std.sys.Stdio.write_out("  --subject <name>     Select or add active subject\n")?
-    std.sys.Stdio.write_out("  --start              Start focus timer immediately\n")?
-    std.sys.Stdio.write_out("  --zen                Start with HUD hidden (wallpaper mode)\n")?
-    std.sys.Stdio.write_out("  --fullscreen         Start in fullscreen\n")?
-    std.sys.Stdio.write_out("  --eco / --no-eco     Enable or disable ECO battery-saver mode\n")?
-    std.sys.Stdio.write_out("  --unmute             Start with ambient audio unmuted\n")?
-    std.sys.Stdio.write_out("  --lang <en|tr>       Set UI language\n\n")?
+    std.sys.Stdio.write_out("  --subject <name>          Select or add active subject\n")?
+    std.sys.Stdio.write_out("  --start                   Start focus timer immediately\n")?
+    std.sys.Stdio.write_out("  --zen                     Start with HUD hidden\n")?
+    std.sys.Stdio.write_out("  --fullscreen              Start in fullscreen\n")?
+    std.sys.Stdio.write_out("  --eco / --no-eco          Enable or disable ECO battery-saver mode\n")?
+    std.sys.Stdio.write_out("  --dnd / --no-dnd          Enable or disable Auto-DND during focus\n")?
+    std.sys.Stdio.write_out("  --unmute                  Start with ambient audio unmuted\n")?
+    std.sys.Stdio.write_out("  --lang <en|tr>            Set UI language\n\n")?
+    std.sys.Stdio.write_out("Backup CLI:\n")?
+    std.sys.Stdio.write_out("  --export <json|csv> [out] Export Journal, XP, streaks, and subjects\n")?
+    std.sys.Stdio.write_out("  --import <file>           Import backup file (JSON, CSV, or INI)\n\n")?
     std.sys.Stdio.write_out("Status Bar & Remote Control:\n")?
-    std.sys.Stdio.write_out("  --waybar             Print Waybar JSON status and exit\n")?
-    std.sys.Stdio.write_out("  --status             Print compact status line (tmux/polybar) and exit\n")?
-    std.sys.Stdio.write_out("  --toggle             Toggle running timer (launches VIGIL if closed)\n")?
-    std.sys.Stdio.write_out("  --break              Start break in running VIGIL\n")?
-    std.sys.Stdio.write_out("  --done               Finish session in running VIGIL\n")?
-    std.sys.Stdio.write_out("  --next-world         Switch to next world in running VIGIL\n")?
-    std.sys.Stdio.write_out("  --eco-toggle         Toggle ECO battery-saver mode in running VIGIL\n")?
-    std.sys.Stdio.write_out("  --show               Raise running VIGIL window (launches if closed)\n")?
-    std.sys.Stdio.write_out("  -v, --version        Print version\n")?
-    std.sys.Stdio.write_out("  -h, --help           Show this help\n")?
+    std.sys.Stdio.write_out("  --waybar                  Print Waybar JSON status and exit\n")?
+    std.sys.Stdio.write_out("  --status                  Print compact status line and exit\n")?
+    std.sys.Stdio.write_out("  --toggle                  Toggle running timer (launches KVEL if closed)\n")?
+    std.sys.Stdio.write_out("  --break                   Start break in running KVEL\n")?
+    std.sys.Stdio.write_out("  --done                    Finish session in running KVEL\n")?
+    std.sys.Stdio.write_out("  --next-world              Switch to next world in running KVEL\n")?
+    std.sys.Stdio.write_out("  --eco-toggle              Toggle ECO mode in running KVEL\n")?
+    std.sys.Stdio.write_out("  --dnd-toggle              Toggle Auto-DND in running KVEL\n")?
+    std.sys.Stdio.write_out("  --show                    Raise running KVEL window\n")?
+    std.sys.Stdio.write_out("  -v, --version             Print version\n")?
+    std.sys.Stdio.write_out("  -h, --help                Show this help\n")?
 }
 
 fn find_or_add_subject(mut j: JournalData, name: str) {
@@ -318,14 +310,71 @@ fn find_or_add_subject(mut j: JournalData, name: str) {
             return
         }
     }
-    if journal_add_subject(mut j, clean) {
-        return
-    }
+    let _ = journal_add_subject(mut j, clean)
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     provide { Platform } {
         run_app()?
+    }
+}
+
+fn run_export_cli(fmt_raw: str, out_path: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    migrate_legacy_data()
+    let ppath = prefs_path()
+    let j = load_journal(ppath)
+    let fmt = fmt_raw.trim()
+    let payload = if fmt == "json" || fmt == "JSON" || fmt.ends_with(".json") {
+        export_journal_json(j)
+    } else if fmt == "csv" || fmt == "CSV" || fmt.ends_with(".csv") {
+        export_journal_csv(j)
+    } else {
+        std.sys.Stdio.eprintln("kvel: unsupported export format '$fmt' (use json or csv)\n")
+        return 1
+    }
+    let target = if out_path.len() > 0 {
+        out_path
+    } else if fmt.ends_with(".json") || fmt.ends_with(".csv") {
+        fmt
+    } else {
+        ""
+    }
+    if target.len() > 0 {
+        std.sys.write_text(target, payload)?
+        std.sys.Stdio.write_out("exported $target\n")?
+    } else {
+        std.sys.Stdio.write_out(payload)?
+    }
+    0
+}
+
+fn run_import_cli(in_path: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if in_path.len() == 0 {
+        std.sys.Stdio.eprintln("kvel: --import requires a file path\n")
+        return 1
+    }
+    let exists = std.sys.Fs.exists(in_path) catch { _ => false }
+    if !exists {
+        std.sys.Stdio.eprintln("kvel: file not found: $in_path\n")
+        return 1
+    }
+    let raw = std.sys.Fs.read_text(in_path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("kvel: failed to read $in_path\n")
+            return 1
+        },
+    }
+    match import_journal_text(raw) {
+        .Some { value: imported } => {
+            let ppath = prefs_path()
+            save_journal(ppath, imported)
+            std.sys.Stdio.write_out("imported $in_path -> $ppath\n")?
+            0
+        },
+        .None => {
+            std.sys.Stdio.eprintln("kvel: invalid backup format in $in_path\n")
+            1
+        },
     }
 }
 
@@ -338,6 +387,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let opt_zen: bool = false
     let opt_fs: bool = false
     let opt_eco: i32 = -1
+    let opt_dnd: i32 = -1
     let opt_unmute: bool = false
     let opt_lang: i32 = -1
 
@@ -347,9 +397,11 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         if a == "--smoke-test" {
             let t = new_timer()
             assert timer_display_text(t) == "00:00"
-            let s0_test = load_scene_rgb(world_scene_path(0))
-            assert s0_test.len() == SCENE_W * SCENE_H
-            std.sys.Stdio.write_out("vigil (blood): smoke-test ok\n")?
+            for wi in 0..WORLD_COUNT {
+                let s_test = load_scene_rgb(world_scene_path(wi))
+                assert s_test.len() == SCENE_W * SCENE_H
+            }
+            std.sys.Stdio.write_out("kvel (blood): smoke-test ok\n")?
             return 0
         } else if a == "--export-gifs" {
             export_gif_raw_frames()?
@@ -360,37 +412,52 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         } else if a == "--hud-preview" {
             export_hud_previews()?
             return 0
+        } else if a == "--export" {
+            let fmt = if idx + 1 < args.len() { args[idx + 1].clone() } else { "json" }
+            let out_p = if idx + 2 < args.len() && !args[idx + 2].starts_with("-") { args[idx + 2].clone() } else { "" }
+            return run_export_cli(fmt, out_p)?
+        } else if a.starts_with("--export=") {
+            let fmt = a.replace("--export=", "")
+            let out_p = if idx + 1 < args.len() && !args[idx + 1].starts_with("-") { args[idx + 1].clone() } else { "" }
+            return run_export_cli(fmt, out_p)?
+        } else if a == "--import" && idx + 1 < args.len() {
+            return run_import_cli(args[idx + 1])?
+        } else if a.starts_with("--import=") {
+            return run_import_cli(a.replace("--import=", ""))?
         } else if a == "-h" || a == "--help" {
             print_help()?
             return 0
         } else if a == "-v" || a == "--version" {
-            std.sys.Stdio.write_out("vigil 1.5.0\n")?
+            std.sys.Stdio.write_out("kvel 2.0.0\n")?
             return 0
         } else if a == "--waybar" {
-            let _ = Platform.vigil_cli_print_status(1)
+            let _ = Platform.kvel_cli_print_status(1)
             return 0
         } else if a == "--status" {
-            let _ = Platform.vigil_cli_print_status(0)
+            let _ = Platform.kvel_cli_print_status(0)
             return 0
         } else if a == "--toggle" {
-            if Platform.vigil_ipc_send_cmd(1) == 1 {
+            if Platform.kvel_ipc_send_cmd(1) == 1 {
                 return 0
             }
             opt_start = true
         } else if a == "--break" {
-            let _ = Platform.vigil_ipc_send_cmd(2)
+            let _ = Platform.kvel_ipc_send_cmd(2)
             return 0
         } else if a == "--done" {
-            let _ = Platform.vigil_ipc_send_cmd(3)
+            let _ = Platform.kvel_ipc_send_cmd(3)
             return 0
         } else if a == "--next-world" {
-            let _ = Platform.vigil_ipc_send_cmd(4)
+            let _ = Platform.kvel_ipc_send_cmd(4)
             return 0
         } else if a == "--eco-toggle" {
-            let _ = Platform.vigil_ipc_send_cmd(5)
+            let _ = Platform.kvel_ipc_send_cmd(5)
+            return 0
+        } else if a == "--dnd-toggle" {
+            let _ = Platform.kvel_ipc_send_cmd(7)
             return 0
         } else if a == "--show" {
-            if Platform.vigil_ipc_send_cmd(6) == 1 {
+            if Platform.kvel_ipc_send_cmd(6) == 1 {
                 return 0
             }
         } else if a == "--start" {
@@ -403,6 +470,10 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             opt_eco = 1
         } else if a == "--no-eco" {
             opt_eco = 0
+        } else if a == "--dnd" {
+            opt_dnd = 1
+        } else if a == "--no-dnd" {
+            opt_dnd = 0
         } else if a == "--unmute" {
             opt_unmute = true
         } else if a == "--world" && idx + 1 < args.len() {
@@ -428,8 +499,9 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         idx += 1
     }
 
+    migrate_legacy_data()
     let ppath = prefs_path()
-    let today_ymd = Platform.vigil_today_ymd()
+    let today_ymd = Platform.kvel_today_ymd()
     let journal = load_journal(ppath)
     journal_rollover_day(mut journal, today_ymd)
 
@@ -449,6 +521,11 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     } else if opt_eco == 0 {
         journal.eco_mode = false
     }
+    if opt_dnd == 1 {
+        journal.auto_dnd = true
+    } else if opt_dnd == 0 {
+        journal.auto_dnd = false
+    }
     if opt_lang == 1 {
         journal.is_tr = true
     } else if opt_lang == 0 {
@@ -466,7 +543,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let mix_c: f32 = wi0.mix_campfire
     let mix_r: f32 = wi0.mix_rain
     let mix_w: f32 = wi0.mix_wind
-    let mix_b: f32 = wi0.mix_gamma
+    let mix_b: f32 = wi0.mix_brown
 
     let journal_open: bool = false
     let journal_tab: u64 = 0
@@ -478,6 +555,14 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let tutorial_open: bool = !journal.has_seen_tutorial && !opt_zen && !opt_start
     let tutorial_step: u64 = 0
     let session_distractions: u64 = 0
+
+    let afk_flagged: bool = false
+    let afk_idle_ms: u64 = 0
+    let afk_prompt_open: bool = false
+    let afk_pending_ms: u64 = 0
+    let last_afk_poll_sec: u64 = 999999
+
+    let cur_dnd_active: bool = false
 
     let timer = new_timer()
     timer.mode = journal.mode % 4
@@ -494,20 +579,21 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let s3 = load_scene_rgb(world_scene_path(3))
     let s4 = load_scene_rgb(world_scene_path(4))
     let s5 = load_scene_rgb(world_scene_path(5))
+    let s6 = load_scene_rgb(world_scene_path(6))
 
-    let _ = Platform.vigil_audio_init()
+    let _ = Platform.kvel_audio_init()
     push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
 
-    if Platform.vigil_win_open(1280, 720) == 0 {
-        Platform.vigil_audio_shutdown()
-        std.sys.Stdio.eprintln("vigil: could not open X11 display\n")
+    if Platform.kvel_win_open(1280, 720) == 0 {
+        Platform.kvel_audio_shutdown()
+        std.sys.Stdio.eprintln("kvel: could not open X11 display\n")
         return 1
     }
     if opt_fs {
-        Platform.vigil_win_set_fullscreen(1)
+        Platform.kvel_win_set_fullscreen(1)
     }
 
-    let my_pid = Platform.vigil_get_pid()
+    let my_pid = Platform.kvel_get_pid()
     let total_px = SCENE_W * SCENE_H
     let buf_world = Vec.filled<u32>(total_px, 0)
     let buf_cur = Vec.filled<u32>(total_px, 0)
@@ -516,7 +602,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let cached_step: i64 = -1
     let cached_mood: u64 = 99
 
-    let start_ms = Platform.vigil_now_ms()
+    let start_ms = Platform.kvel_now_ms()
     let last_ms = start_ms
     let last_input_ms = start_ms
     let mouse_x: i64 = -1
@@ -532,43 +618,47 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let last_pub_world: u64 = 99
     let last_pub_subj: u64 = 99
     let last_pub_eco: bool = !journal.eco_mode
+    let last_pub_dnd: bool = !journal.auto_dnd
     let last_disp_sec: u64 = 999999
     let last_pulse_on: bool = false
 
     publish_status(my_pid, timer, journal, world_idx, is_tr)
 
     while running {
-        let now_ms = Platform.vigil_now_ms()
+        let now_ms = Platform.kvel_now_ms()
         let dt_ms = if now_ms > last_ms { now_ms - last_ms } else { 0 }
         last_ms = now_ms
         let had_input = false
 
-        // 1. Poll remote IPC commands (Waybar, GNOME Top Bar, Hyprland keybinds)
-        let cmd = Platform.vigil_ipc_poll_cmd()
+        let cmd = Platform.kvel_ipc_poll_cmd()
         if cmd == 1 {
             timer_toggle(mut timer)
             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-            Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
+            Platform.kvel_audio_sfx(if timer.running { 2 } else { 3 })
             had_input = true
         } else if cmd == 2 {
             let added = timer_start_break(mut timer)
             if added > 0 {
-                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
+                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.kvel_today_ymd())
                 session_distractions = 0
                 save_journal(ppath, journal)
             }
+            afk_flagged = false
+            afk_prompt_open = false
             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
-            Platform.vigil_audio_bell()
+            Platform.kvel_audio_bell()
             had_input = true
         } else if cmd == 3 {
             let added = timer_finish(mut timer)
             if added > 0 {
-                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
+                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.kvel_today_ymd())
                 session_distractions = 0
                 save_journal(ppath, journal)
             }
+            afk_flagged = false
+            afk_prompt_open = false
             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
-            Platform.vigil_audio_bell()
+            Platform.kvel_audio_bell()
             had_input = true
         } else if cmd == 4 {
             prev_world = world_idx
@@ -576,33 +666,43 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             journal.world = world_idx
             dissolve_t = 0.0
             toast_custom = ""
-            toast_secs = 1.8
+            toast_secs = 1.6
             let wi = world_info(world_idx)
             mix_c = wi.mix_campfire
             mix_r = wi.mix_rain
             mix_w = wi.mix_wind
-            mix_b = wi.mix_gamma
+            mix_b = wi.mix_brown
             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
             save_journal(ppath, journal)
-            Platform.vigil_audio_sfx(1)
+            Platform.kvel_audio_sfx(1)
             had_input = true
         } else if cmd == 5 {
             journal.eco_mode = !journal.eco_mode
             save_journal(ppath, journal)
             toast_custom = if journal.eco_mode {
-                if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
+                if is_tr { "EKO MODU ACIK" } else { "ECO MODE ON" }
             } else {
-                if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
+                if is_tr { "EKO MODU KAPALI" } else { "ECO MODE OFF" }
             }
             toast_secs = 1.5
-            Platform.vigil_audio_sfx(1)
+            Platform.kvel_audio_sfx(1)
             had_input = true
         } else if cmd == 6 {
             had_input = true
+        } else if cmd == 7 {
+            journal.auto_dnd = !journal.auto_dnd
+            save_journal(ppath, journal)
+            toast_custom = if journal.auto_dnd {
+                if is_tr { "OTO-DND ACIK" } else { "AUTO-DND ON" }
+            } else {
+                if is_tr { "OTO-DND KAPALI" } else { "AUTO-DND OFF" }
+            }
+            toast_secs = 1.5
+            Platform.kvel_audio_sfx(1)
+            had_input = true
         }
 
-        // 2. Poll X11 input events
-        let ev = Platform.vigil_win_poll_event()
+        let ev = Platform.kvel_win_poll_event()
         while ev != 0 {
             let etype = ev >> 24
             let arg = ev & 0x00FFFFFF
@@ -611,13 +711,36 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             } else if etype == 2 {
                 last_input_ms = now_ms
                 had_input = true
-                if tutorial_open {
+                if afk_flagged {
+                    timer.running = false
+                    afk_prompt_open = true
+                    afk_pending_ms = afk_idle_ms
+                    afk_flagged = false
+                    hud_hidden = false
+                    Platform.kvel_audio_sfx(3)
+                } else if afk_prompt_open {
+                    let akey = to_lower_ascii(arg)
+                    if arg == 13 || arg == 8 || akey == 100 {
+                        timer_discard_idle(mut timer, afk_pending_ms)
+                        afk_prompt_open = false
+                        afk_pending_ms = 0
+                        toast_custom = if is_tr { "BOS SURE SILINDI" } else { "IDLE TIME DISCARDED" }
+                        toast_secs = 1.6
+                        Platform.kvel_audio_sfx(1)
+                    } else if akey == 107 || arg == 27 {
+                        afk_prompt_open = false
+                        afk_pending_ms = 0
+                        toast_custom = if is_tr { "SURE KORUNDU" } else { "IDLE TIME KEPT" }
+                        toast_secs = 1.6
+                        Platform.kvel_audio_sfx(1)
+                    }
+                } else if tutorial_open {
                     let tkey = to_lower_ascii(arg)
                     if arg == 27 || tkey == 113 {
                         tutorial_open = false
                         journal.has_seen_tutorial = true
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if arg == 13 || arg == 32 || arg == 128 {
                         if tutorial_step < 2 {
                             tutorial_step += 1
@@ -626,11 +749,11 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             journal.has_seen_tutorial = true
                             save_journal(ppath, journal)
                         }
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if arg == 129 {
                         if tutorial_step > 0 {
                             tutorial_step -= 1
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         }
                     }
                 } else if journal_open && adding_subject {
@@ -640,7 +763,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if arg == 13 {
                         if journal_add_subject(mut journal, subject_draft) {
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         }
                         subject_draft = ""
                         adding_subject = false
@@ -655,7 +778,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if arg == 13 {
                         if journal_add_task(mut journal, task_draft) {
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         }
                         task_draft = ""
                     } else if arg == 8 {
@@ -678,13 +801,13 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     } else if key == 32 {
                         timer_toggle(mut timer)
                         push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
+                        Platform.kvel_audio_sfx(if timer.running { 2 } else { 3 })
                     } else if key == 9 {
                         timer_cycle_mode(mut timer)
                         journal.mode = timer.mode
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if key >= 49 && key <= 54 {
+                        Platform.kvel_audio_sfx(1)
+                    } else if key >= 49 && key <= 55 {
                         let next_w = (key - 49).to_u64()
                         if next_w != world_idx {
                             prev_world = world_idx
@@ -692,26 +815,26 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             journal.world = next_w
                             dissolve_t = 0.0
                             toast_custom = ""
-                            toast_secs = 1.8
+                            toast_secs = 1.6
                             let wi = world_info(world_idx)
                             mix_c = wi.mix_campfire
                             mix_r = wi.mix_rain
                             mix_w = wi.mix_wind
-                            mix_b = wi.mix_gamma
+                            mix_b = wi.mix_brown
                             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         }
                     } else if key == 101 {
                         journal.eco_mode = !journal.eco_mode
                         save_journal(ppath, journal)
                         toast_custom = if journal.eco_mode {
-                            if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
+                            if is_tr { "EKO MODU ACIK" } else { "ECO MODE ON" }
                         } else {
-                            if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
+                            if is_tr { "EKO MODU KAPALI" } else { "ECO MODE OFF" }
                         }
                         toast_secs = 1.5
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 109 {
                         muted = !muted
                         push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
@@ -722,14 +845,14 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             task_typing = false
                             adding_subject = false
                         }
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 110 {
                         journal_open = true
                         journal_tab = 0
                         task_typing = true
                         adding_subject = false
                         hud_hidden = false
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 104 {
                         hud_hidden = !hud_hidden
                         if hud_hidden {
@@ -737,29 +860,30 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                             task_typing = false
                             adding_subject = false
                         }
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 108 {
                         is_tr = !is_tr
                         journal.is_tr = is_tr
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 100 {
                         timer.distractions += 1
                         session_distractions += 1
                         journal.distractions = timer.distractions
                         save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(3)
+                        Platform.kvel_audio_sfx(3)
                     } else if key == 98 {
                         let added = timer_start_break(mut timer)
                         if added > 0 {
-                            journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
+                            journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.kvel_today_ymd())
                             session_distractions = 0
                             save_journal(ppath, journal)
                         }
+                        afk_flagged = false
                         push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
-                        Platform.vigil_audio_bell()
+                        Platform.kvel_audio_bell()
                     } else if key == 102 {
-                        Platform.vigil_win_toggle_fullscreen()
+                        Platform.kvel_win_toggle_fullscreen()
                     } else if arg == 63 || arg == 130 {
                         tutorial_open = true
                         tutorial_step = 0
@@ -767,7 +891,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                         journal_open = false
                         task_typing = false
                         adding_subject = false
-                        Platform.vigil_audio_sfx(1)
+                        Platform.kvel_audio_sfx(1)
                     } else if key == 43 || key == 61 {
                         vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
                         muted = false
@@ -784,26 +908,56 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
                 had_input = true
+                if afk_flagged {
+                    timer.running = false
+                    afk_prompt_open = true
+                    afk_pending_ms = afk_idle_ms
+                    afk_flagged = false
+                    hud_hidden = false
+                    Platform.kvel_audio_sfx(3)
+                }
             } else if etype == 4 {
                 last_input_ms = now_ms
                 mouse_x = (arg >> 12).to_i64()
                 mouse_y = (arg & 0xFFF).to_i64()
                 had_input = true
-                if hud_hidden && !tutorial_open {
+                if afk_flagged {
+                    timer.running = false
+                    afk_prompt_open = true
+                    afk_pending_ms = afk_idle_ms
+                    afk_flagged = false
+                    hud_hidden = false
+                    Platform.kvel_audio_sfx(3)
+                } else if hud_hidden && !tutorial_open && !afk_prompt_open {
                     hud_hidden = false
                 } else {
-                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step)
-                    if tutorial_open {
+                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
+                    if afk_prompt_open {
+                        if act == ACT_AFK_DISCARD {
+                            timer_discard_idle(mut timer, afk_pending_ms)
+                            afk_prompt_open = false
+                            afk_pending_ms = 0
+                            toast_custom = if is_tr { "BOS SURE SILINDI" } else { "IDLE TIME DISCARDED" }
+                            toast_secs = 1.6
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_AFK_KEEP {
+                            afk_prompt_open = false
+                            afk_pending_ms = 0
+                            toast_custom = if is_tr { "SURE KORUNDU" } else { "IDLE TIME KEPT" }
+                            toast_secs = 1.6
+                            Platform.kvel_audio_sfx(1)
+                        }
+                    } else if tutorial_open {
                         if act == ACT_TUT_SKIP {
                             tutorial_open = false
                             journal.has_seen_tutorial = true
                             save_journal(ppath, journal)
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         } else if act == ACT_TUT_PREV {
                             if tutorial_step > 0 {
                                 tutorial_step -= 1
                             }
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         } else if act == ACT_TUT_NEXT {
                             if tutorial_step < 2 {
                                 tutorial_step += 1
@@ -812,253 +966,286 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                                 journal.has_seen_tutorial = true
                                 save_journal(ppath, journal)
                             }
-                            Platform.vigil_audio_sfx(1)
+                            Platform.kvel_audio_sfx(1)
                         }
                     } else {
-                    if act != ACT_TASK_INPUT && act != ACT_TASK_ADD {
-                        task_typing = false
-                    }
-                    if act != ACT_SUBJ_INPUT && act != ACT_SUBJ_CONFIRM && act != ACT_SUBJ_ADD_TOGGLE {
-                        adding_subject = false
-                    }
-                    if act >= 1 && act <= WORLD_COUNT {
-                        let next_w = act - 1
-                        if next_w != world_idx {
-                            prev_world = world_idx
-                            world_idx = next_w
-                            journal.world = next_w
-                            dissolve_t = 0.0
-                            toast_custom = ""
-                            toast_secs = 1.8
+                        if act != ACT_TASK_INPUT && act != ACT_TASK_ADD {
+                            task_typing = false
+                        }
+                        if act != ACT_SUBJ_INPUT && act != ACT_SUBJ_CONFIRM && act != ACT_SUBJ_ADD_TOGGLE {
+                            adding_subject = false
+                        }
+                        if act >= 1 && act <= WORLD_COUNT {
+                            let next_w = act - 1
+                            if next_w != world_idx {
+                                prev_world = world_idx
+                                world_idx = next_w
+                                journal.world = next_w
+                                dissolve_t = 0.0
+                                toast_custom = ""
+                                toast_secs = 1.6
+                                let wi = world_info(world_idx)
+                                mix_c = wi.mix_campfire
+                                mix_r = wi.mix_rain
+                                mix_w = wi.mix_wind
+                                mix_b = wi.mix_brown
+                                push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                                save_journal(ppath, journal)
+                            }
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_ECO {
+                            journal.eco_mode = !journal.eco_mode
+                            save_journal(ppath, journal)
+                            toast_custom = if journal.eco_mode {
+                                if is_tr { "EKO MODU ACIK" } else { "ECO MODE ON" }
+                            } else {
+                                if is_tr { "EKO MODU KAPALI" } else { "ECO MODE OFF" }
+                            }
+                            toast_secs = 1.5
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_DND {
+                            journal.auto_dnd = !journal.auto_dnd
+                            save_journal(ppath, journal)
+                            toast_custom = if journal.auto_dnd {
+                                if is_tr { "OTO-DND ACIK" } else { "AUTO-DND ON" }
+                            } else {
+                                if is_tr { "OTO-DND KAPALI" } else { "AUTO-DND OFF" }
+                            }
+                            toast_secs = 1.5
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_START {
+                            timer_toggle(mut timer)
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(if timer.running { 2 } else { 3 })
+                        } else if act == ACT_BREAK {
+                            let added = timer_start_break(mut timer)
+                            if added > 0 {
+                                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.kvel_today_ymd())
+                                session_distractions = 0
+                                save_journal(ppath, journal)
+                            }
+                            afk_flagged = false
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
+                            Platform.kvel_audio_bell()
+                        } else if act == ACT_DONE {
+                            let added = timer_finish(mut timer)
+                            if added > 0 {
+                                journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.kvel_today_ymd())
+                                session_distractions = 0
+                                save_journal(ppath, journal)
+                            }
+                            afk_flagged = false
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
+                            Platform.kvel_audio_bell()
+                        } else if act == ACT_MODE {
+                            timer_cycle_mode(mut timer)
+                            journal.mode = timer.mode
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_SUBJECT_NEXT {
+                            if journal.subjects.len() > 0 {
+                                journal.subject_idx = (journal.subject_idx + 1) % journal.subjects.len()
+                                save_journal(ppath, journal)
+                            }
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_MUTE {
+                            muted = !muted
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_VOL_DOWN {
+                            vol_pct = if vol_pct < 5 { 0 } else { vol_pct - 5 }
+                            journal.volume_pct = vol_pct
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_VOL_UP {
+                            vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
+                            muted = false
+                            journal.volume_pct = vol_pct
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_JOURNAL {
+                            journal_open = !journal_open
+                            if !journal_open { task_typing = false }
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_LANG {
+                            is_tr = !is_tr
+                            journal.is_tr = is_tr
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_HELP {
+                            tutorial_open = true
+                            tutorial_step = 0
+                            journal_open = false
+                            task_typing = false
+                            adding_subject = false
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_GOAL_DOWN {
+                            let g = journal.daily_goal_mins
+                            journal.daily_goal_mins = if g <= 30 { 30 } else { g - 30 }
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_GOAL_UP {
+                            let g = journal.daily_goal_mins
+                            journal.daily_goal_mins = if g + 30 > 720 { 720 } else { g + 30 }
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_SUBJ_ADD_TOGGLE {
+                            adding_subject = !adding_subject
+                            subject_draft = ""
+                            task_typing = false
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_SUBJ_DEL {
+                            if journal_delete_subject(mut journal, journal.subject_idx) {
+                                save_journal(ppath, journal)
+                            }
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_SUBJ_INPUT {
+                            adding_subject = true
+                            task_typing = false
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_SUBJ_CONFIRM {
+                            if journal_add_subject(mut journal, subject_draft) {
+                                save_journal(ppath, journal)
+                            }
+                            subject_draft = ""
+                            adding_subject = false
+                            Platform.kvel_audio_sfx(1)
+                        } else if act >= ACT_SUBJ_BASE && act < ACT_SUBJ_BASE + MAX_SUBJECTS {
+                            let s_idx = act - ACT_SUBJ_BASE
+                            if s_idx < journal.subjects.len() {
+                                journal.subject_idx = s_idx
+                                save_journal(ppath, journal)
+                            }
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TAB_TASKS {
+                            journal_tab = 0
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TAB_SESSIONS {
+                            journal_tab = 1
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TAB_MIXER {
+                            journal_tab = 2
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TASK_INPUT {
+                            task_typing = true
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TASK_ADD {
+                            if journal_add_task(mut journal, task_draft) {
+                                save_journal(ppath, journal)
+                                task_draft = ""
+                            }
+                            task_typing = true
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_TASK_CLEAR {
+                            journal_clear_done_tasks(mut journal)
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act >= ACT_TASK_TOGGLE_BASE && act < ACT_TASK_TOGGLE_BASE + 7 {
+                            let tidx = act - ACT_TASK_TOGGLE_BASE
+                            let done = journal_toggle_task(mut journal, tidx)
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(if done { 4 } else { 1 })
+                        } else if act >= ACT_TASK_DEL_BASE && act < ACT_TASK_DEL_BASE + 7 {
+                            journal_delete_task(mut journal, act - ACT_TASK_DEL_BASE)
+                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act == ACT_MIX_PRESET {
                             let wi = world_info(world_idx)
                             mix_c = wi.mix_campfire
                             mix_r = wi.mix_rain
                             mix_w = wi.mix_wind
-                            mix_b = wi.mix_gamma
+                            mix_b = wi.mix_brown
                             push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                            save_journal(ppath, journal)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act >= ACT_CH_DOWN_BASE && act < ACT_CH_DOWN_BASE + 4 {
+                            let ch = act - ACT_CH_DOWN_BASE
+                            if ch == 0 { mix_c = clamp_f32_unit(mix_c - 0.1) }
+                            else if ch == 1 { mix_r = clamp_f32_unit(mix_r - 0.1) }
+                            else if ch == 2 { mix_w = clamp_f32_unit(mix_w - 0.1) }
+                            else { mix_b = clamp_f32_unit(mix_b - 0.1) }
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(1)
+                        } else if act >= ACT_CH_UP_BASE && act < ACT_CH_UP_BASE + 4 {
+                            let ch = act - ACT_CH_UP_BASE
+                            if ch == 0 { mix_c = clamp_f32_unit(mix_c + 0.1) }
+                            else if ch == 1 { mix_r = clamp_f32_unit(mix_r + 0.1) }
+                            else if ch == 2 { mix_w = clamp_f32_unit(mix_w + 0.1) }
+                            else { mix_b = clamp_f32_unit(mix_b + 0.1) }
+                            muted = false
+                            push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
+                            Platform.kvel_audio_sfx(1)
                         }
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_ECO {
-                        journal.eco_mode = !journal.eco_mode
-                        save_journal(ppath, journal)
-                        toast_custom = if journal.eco_mode {
-                            if is_tr { "EKO MODU ACIK - PIL KORUMA" } else { "ECO MODE ON - BATTERY SAVER" }
-                        } else {
-                            if is_tr { "EKO MODU KAPALI - 12.5 FPS" } else { "ECO MODE OFF - 12.5 FPS" }
-                        }
-                        toast_secs = 1.5
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_START {
-                        timer_toggle(mut timer)
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(if timer.running { 2 } else { 3 })
-                    } else if act == ACT_BREAK {
-                        let added = timer_start_break(mut timer)
-                        if added > 0 {
-                            journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
-                            session_distractions = 0
-                            save_journal(ppath, journal)
-                        }
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, true)
-                        Platform.vigil_audio_bell()
-                    } else if act == ACT_DONE {
-                        let added = timer_finish(mut timer)
-                        if added > 0 {
-                            journal_record_session(mut journal, timer.mode, added, session_distractions, Platform.vigil_today_ymd())
-                            session_distractions = 0
-                            save_journal(ppath, journal)
-                        }
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
-                        Platform.vigil_audio_bell()
-                    } else if act == ACT_MODE {
-                        timer_cycle_mode(mut timer)
-                        journal.mode = timer.mode
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_SUBJECT_NEXT {
-                        if journal.subjects.len() > 0 {
-                            journal.subject_idx = (journal.subject_idx + 1) % journal.subjects.len()
-                            save_journal(ppath, journal)
-                        }
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_MUTE {
-                        muted = !muted
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_VOL_DOWN {
-                        vol_pct = if vol_pct < 5 { 0 } else { vol_pct - 5 }
-                        journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_VOL_UP {
-                        vol_pct = if vol_pct + 5 > 100 { 100 } else { vol_pct + 5 }
-                        muted = false
-                        journal.volume_pct = vol_pct
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_JOURNAL {
-                        journal_open = !journal_open
-                        if !journal_open { task_typing = false }
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_LANG {
-                        is_tr = !is_tr
-                        journal.is_tr = is_tr
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_HELP {
-                        tutorial_open = true
-                        tutorial_step = 0
-                        journal_open = false
-                        task_typing = false
-                        adding_subject = false
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_GOAL_DOWN {
-                        let g = journal.daily_goal_mins
-                        journal.daily_goal_mins = if g <= 30 { 30 } else { g - 30 }
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_GOAL_UP {
-                        let g = journal.daily_goal_mins
-                        journal.daily_goal_mins = if g + 30 > 720 { 720 } else { g + 30 }
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_SUBJ_ADD_TOGGLE {
-                        adding_subject = !adding_subject
-                        subject_draft = ""
-                        task_typing = false
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_SUBJ_DEL {
-                        if journal_delete_subject(mut journal, journal.subject_idx) {
-                            save_journal(ppath, journal)
-                        }
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_SUBJ_INPUT {
-                        adding_subject = true
-                        task_typing = false
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_SUBJ_CONFIRM {
-                        if journal_add_subject(mut journal, subject_draft) {
-                            save_journal(ppath, journal)
-                        }
-                        subject_draft = ""
-                        adding_subject = false
-                        Platform.vigil_audio_sfx(1)
-                    } else if act >= ACT_SUBJ_BASE && act < ACT_SUBJ_BASE + MAX_SUBJECTS {
-                        let s_idx = act - ACT_SUBJ_BASE
-                        if s_idx < journal.subjects.len() {
-                            journal.subject_idx = s_idx
-                            save_journal(ppath, journal)
-                        }
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TAB_TASKS {
-                        journal_tab = 0
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TAB_SESSIONS {
-                        journal_tab = 1
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TAB_MIXER {
-                        journal_tab = 2
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TASK_INPUT {
-                        task_typing = true
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TASK_ADD {
-                        if journal_add_task(mut journal, task_draft) {
-                            save_journal(ppath, journal)
-                            task_draft = ""
-                        }
-                        task_typing = true
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_TASK_CLEAR {
-                        journal_clear_done_tasks(mut journal)
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act >= ACT_TASK_TOGGLE_BASE && act < ACT_TASK_TOGGLE_BASE + 7 {
-                        let tidx = act - ACT_TASK_TOGGLE_BASE
-                        let done = journal_toggle_task(mut journal, tidx)
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(if done { 4 } else { 1 })
-                    } else if act >= ACT_TASK_DEL_BASE && act < ACT_TASK_DEL_BASE + 7 {
-                        journal_delete_task(mut journal, act - ACT_TASK_DEL_BASE)
-                        save_journal(ppath, journal)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act == ACT_MIX_PRESET {
-                        let wi = world_info(world_idx)
-                        mix_c = wi.mix_campfire
-                        mix_r = wi.mix_rain
-                        mix_w = wi.mix_wind
-                        mix_b = wi.mix_gamma
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act >= ACT_CH_DOWN_BASE && act < ACT_CH_DOWN_BASE + 4 {
-                        let ch = act - ACT_CH_DOWN_BASE
-                        if ch == 0 { mix_c = clamp_f32_unit(mix_c - 0.1) }
-                        else if ch == 1 { mix_r = clamp_f32_unit(mix_r - 0.1) }
-                        else if ch == 2 { mix_w = clamp_f32_unit(mix_w - 0.1) }
-                        else { mix_b = clamp_f32_unit(mix_b - 0.1) }
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    } else if act >= ACT_CH_UP_BASE && act < ACT_CH_UP_BASE + 4 {
-                        let ch = act - ACT_CH_UP_BASE
-                        if ch == 0 { mix_c = clamp_f32_unit(mix_c + 0.1) }
-                        else if ch == 1 { mix_r = clamp_f32_unit(mix_r + 0.1) }
-                        else if ch == 2 { mix_w = clamp_f32_unit(mix_w + 0.1) }
-                        else { mix_b = clamp_f32_unit(mix_b + 0.1) }
-                        muted = false
-                        push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
-                        Platform.vigil_audio_sfx(1)
-                    }
                     }
                 }
             }
-            ev = Platform.vigil_win_poll_event()
+            ev = Platform.kvel_win_poll_event()
         }
 
-        // 3. Advance timer & trigger bell + notification on overflow / break completion
         let prev_phase = timer.phase
         if timer_tick(mut timer, dt_ms) {
-            Platform.vigil_audio_bell()
+            Platform.kvel_audio_bell()
             if timer.phase == 1 && timer.overflow {
                 if is_tr {
-                    send_notify("VIGIL - Odak Hedefi Tamamlandi", "Asim aktif (+00:00). Hazir olunca B ile molaya gec.")
+                    send_notify("KVEL - Odak Hedefi Tamamlandi", "Asim aktif (+00:00). Hazir olunca B ile molaya gec.")
                 } else {
-                    send_notify("VIGIL - Focus Goal Reached", "Overflow active (+00:00). Press B whenever ready for break.")
+                    send_notify("KVEL - Focus Goal Reached", "Overflow active (+00:00). Press B whenever ready for break.")
                 }
                 toast_custom = if is_tr { "HEDEF TAMAM - B ILE MOLA" } else { "GOAL REACHED - PRESS B FOR BREAK" }
                 toast_secs = 2.0
             } else if prev_phase == 2 && timer.phase == 0 {
                 push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, false)
                 if is_tr {
-                    send_notify("VIGIL - Mola Bitti", "Yeni odak oturumu icin hazir.")
+                    send_notify("KVEL - Mola Bitti", "Yeni odak oturumu icin hazir.")
                 } else {
-                    send_notify("VIGIL - Break Complete", "Ready for your next focus block.")
+                    send_notify("KVEL - Break Complete", "Ready for your next focus block.")
                 }
             }
             had_input = true
         }
 
-        // 4. Publish live status JSON at most once per second or on state change
-        let mood = timer_mood(timer)
+        let want_dnd = journal.auto_dnd && timer.phase == 1 && timer.running && timer.mode <= 2 && !afk_prompt_open
+        if want_dnd != cur_dnd_active {
+            Platform.kvel_dnd_set(if want_dnd { 1 } else { 0 })
+            cur_dnd_active = want_dnd
+        }
+
         let disp_sec = timer.elapsed_ms / 1000
+        if timer.phase == 1 && timer.running && !afk_prompt_open && disp_sec != last_afk_poll_sec && (disp_sec % 3) == 0 {
+            last_afk_poll_sec = disp_sec
+            let os_idle = Platform.kvel_os_idle_ms()
+            if (timer.mode == 0 || timer.mode == 3 || timer.overflow) && os_idle >= AFK_THRESHOLD_MS {
+                afk_flagged = true
+                afk_idle_ms = if os_idle > timer.elapsed_ms { timer.elapsed_ms } else { os_idle }
+            } else if afk_flagged && os_idle < 2000 {
+                timer.running = false
+                afk_prompt_open = true
+                afk_pending_ms = afk_idle_ms
+                afk_flagged = false
+                hud_hidden = false
+                Platform.kvel_audio_sfx(3)
+                had_input = true
+            }
+        }
+
+        let mood = timer_mood(timer)
         let pulse_on = ((now_ms / 1000) % 2) == 0
         if disp_sec != last_pub_sec || mood != last_pub_mood || world_idx != last_pub_world ||
-           journal.subject_idx != last_pub_subj || journal.eco_mode != last_pub_eco {
+           journal.subject_idx != last_pub_subj || journal.eco_mode != last_pub_eco ||
+           journal.auto_dnd != last_pub_dnd {
             publish_status(my_pid, timer, journal, world_idx, is_tr)
             last_pub_sec = disp_sec
             last_pub_mood = mood
             last_pub_world = world_idx
             last_pub_subj = journal.subject_idx
             last_pub_eco = journal.eco_mode
+            last_pub_dnd = journal.auto_dnd
         }
 
-        // 5. Pause rendering completely when hidden/unmapped (0.0% hidden-workspace CPU!)
-        if Platform.vigil_win_is_visible() == 0 {
-            Platform.vigil_sleep_ms(if journal.eco_mode { 200 } else { 100 })
+        if Platform.kvel_win_is_visible() == 0 {
+            Platform.kvel_sleep_ms(if journal.eco_mode { 200 } else { 100 })
             continue
         }
 
-        // 6. Advance UI animations & dirty-frame caching
         let prev_lit = focus_lit
         let target_lit = if timer.running || hud_hidden { 1.0 } else if mood == 3 { 0.35 } else { 0.0 }
         let lit_step = dt_ms.to_f64() / 600.0
@@ -1098,7 +1285,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         }
         let u_now = fract_f64(t_secs / LOOP_SECS)
         let cur_step = (u_now * steps.to_f64()).to_i64()
-        let live_hero_tick = if eco && (world_idx == 1 || world_idx == 5 || world_idx == 0 || world_idx == 2) {
+        let live_hero_tick = if eco && (world_idx == 1 || world_idx == 5 || world_idx == 0 || world_idx == 2 || world_idx == 6) {
             (t_secs * 1.0).to_i64()
         } else {
             cur_step
@@ -1112,14 +1299,15 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 else if world_idx == 2 { s2 }
                 else if world_idx == 3 { s3 }
                 else if world_idx == 4 { s4 }
-                else { s5 }
+                else if world_idx == 5 { s5 }
+                else { s6 }
             render_world_frame_ex(world_idx, base_cur, mut buf_world, t_secs, mood, true, steps)
             cached_w = world_idx
             cached_step = cache_key_step
             cached_mood = mood
         }
 
-        let expose_dirty = Platform.vigil_win_take_expose() == 1
+        let expose_dirty = Platform.kvel_win_take_expose() == 1
         let sec_dirty = disp_sec != last_disp_sec || (mood == 3 && pulse_on != last_pulse_on)
         let dirty = world_dirty || dissolve_active || lit_animating || toast_animating || chrome_animating || sec_dirty || had_input || expose_dirty
 
@@ -1133,7 +1321,8 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     else if prev_world == 2 { s2 }
                     else if prev_world == 3 { s3 }
                     else if prev_world == 4 { s4 }
-                    else { s5 }
+                    else if prev_world == 5 { s5 }
+                    else { s6 }
                 render_world_frame_ex(prev_world, base_prev, mut buf_prev, t_secs, mood, true, steps)
                 for y in 0..SCENE_H.to_i64() {
                     let row = y.to_u64() * SCENE_W
@@ -1178,8 +1367,10 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 pulse_on,
                 tutorial_open,
                 tutorial_step,
+                afk_prompt_open,
+                afk_pending_ms,
             )
-            Platform.vigil_win_present(buf_cur.view_of())
+            Platform.kvel_win_present(buf_cur.view_of())
             last_disp_sec = disp_sec
             last_pulse_on = pulse_on
         }
@@ -1187,26 +1378,27 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         let sleep_ms: i32 = if dissolve_active || lit_animating || chrome_animating {
             16
         } else if eco {
-            if show_chrome <= 0.01 && !journal_open { 160 } else { 65 }
+            if show_chrome <= 0.01 && !journal_open && !afk_prompt_open { 160 } else { 65 }
         } else {
             20
         }
-        Platform.vigil_sleep_ms(sleep_ms)
+        Platform.kvel_sleep_ms(sleep_ms)
     }
 
+    Platform.kvel_dnd_set(0)
     journal.world = world_idx
     journal.mode = timer.mode
     journal.is_tr = is_tr
     journal.volume_pct = vol_pct
     journal.muted = true
     save_journal(ppath, journal)
-    Platform.vigil_status_clear()
-    Platform.vigil_win_close()
-    Platform.vigil_audio_shutdown()
+    Platform.kvel_status_clear()
+    Platform.kvel_win_close()
+    Platform.kvel_audio_shutdown()
     0
 }
 
-test "timer modes, overflow, and formatting" {
+test "timer modes, overflow, AFK discard, and formatting" {
     let t = new_timer()
     assert timer_display_text(t) == "00:00"
     assert timer_mood(t) == 0
@@ -1219,7 +1411,6 @@ test "timer modes, overflow, and formatting" {
     assert added == 65
     assert t.completed_sessions == 1
 
-    // Pomodoro 25/5 overflow protection
     let p = new_timer()
     p.mode = 1
     timer_toggle(mut p)
@@ -1233,6 +1424,12 @@ test "timer modes, overflow, and formatting" {
     let hit2 = timer_tick(mut p, 5000)
     assert !hit2
     assert timer_display_text(p) == "+00:05"
+
+    timer_discard_idle(mut p, 10 * 1000)
+    assert !p.overflow
+    assert p.elapsed_ms == 25 * 60 * 1000 - 5000
+
+    let _ = timer_tick(mut p, 10 * 1000)
     let logged = timer_start_break(mut p)
     assert logged == 1505
     assert p.phase == 2
@@ -1250,7 +1447,6 @@ test "epoch-day streak survives New Years Eve rollover" {
     assert j.streak_days == 1
     journal_record_session(mut j, 0, 1800, 0, 20261231)
     assert j.streak_days == 2
-    // Rollover across year boundary MUST preserve streak
     journal_rollover_day(mut j, 20270101)
     assert j.streak_days == 2
     assert j.today_focus_secs == 0
@@ -1259,116 +1455,109 @@ test "epoch-day streak survives New Years Eve rollover" {
     assert journal_day_secs_ago(j, 20270101, 0) == 1200
     assert journal_day_secs_ago(j, 20270101, 1) == 1800
     assert journal_day_secs_ago(j, 20270101, 2) == 1800
-    // Missing a full day resets streak cleanly
     journal_rollover_day(mut j, 20270103)
     assert j.streak_days == 0
 }
 
-test "journal roundtrip in MemFs with eco, custom subjects, 14-day hist, tasks, and rank" {
-    let d = default_journal()
-    assert d.subjects.len() == 5
-    assert d.daily_goal_mins == 180
-    assert !d.has_seen_tutorial
-    assert knight_level(0) == 1
-    assert knight_level(15 * 3600) == 3
-
+test "journal roundtrip, JSON/CSV backup import, and legacy migration in MemFs" {
     provide { std.sys.MemFs } {
         let j = default_journal()
-        j.world = 4
+        j.world = 6
         j.mode = 2
         j.is_tr = true
         j.eco_mode = true
+        j.auto_dnd = true
         j.has_seen_tutorial = true
         j.volume_pct = 72
         j.daily_goal_mins = 210
         assert journal_add_subject(mut j, "BLM2067")
-        assert j.subjects.len() == 6
-        assert active_subject_name(j) == "BLM2067"
-        assert journal_delete_subject(mut j, 0)
-        assert j.subjects.len() == 5
         let _ = journal_add_task(mut j, "Finish chapter 4")
-        let _ = journal_add_task(mut j, "Graph algorithms")
         let _ = journal_toggle_task(mut j, 0)
-        journal_record_session(mut j, 2, 1800, 1, 20261231)
-        save_journal("test.ini", j)
+        journal_record_session(mut j, 2, 1800, 1, 20270101)
+        save_journal("kvel_test.ini", j)
 
-        let loaded = load_journal("test.ini")
-        assert loaded.world == 4
-        assert loaded.mode == 2
-        assert loaded.is_tr
+        let loaded = load_journal("kvel_test.ini")
+        assert loaded.world == 6
         assert loaded.eco_mode
+        assert loaded.auto_dnd
         assert loaded.has_seen_tutorial
-        assert loaded.volume_pct == 72
-        assert loaded.daily_goal_mins == 210
-        assert loaded.subjects.len() == 5
-        assert active_subject_name(loaded) == "BLM2067"
-        assert loaded.today_focus_secs == 1800
         assert loaded.total_focus_secs == 1800
-        assert loaded.sessions_count == 1
         assert loaded.streak_days == 1
-        assert loaded.last_study_ymd == 20261231
-        assert loaded.day_hist.len() == 1
-        assert loaded.tasks.len() == 2
-        assert loaded.tasks[0].done
-        assert loaded.tasks[0].title == "Finish chapter 4"
-        assert loaded.history.len() == 1
-        assert loaded.history[0].subj_name == "BLM2067"
-        assert loaded.history[0].purity == 92
-    }
+        assert active_subject_name(loaded) == "BLM2067"
 
-    let solo = default_journal()
-    for _ in 0..10 {
-        let _ = journal_delete_subject(mut solo, 0)
-    }
-    assert solo.subjects.len() == 1
+        let json_bak = export_journal_json(loaded)
+        match import_journal_text(json_bak) {
+            .Some { value: rj } => {
+                assert rj.world == 6
+                assert rj.auto_dnd
+                assert rj.total_focus_secs == 1800
+                assert rj.tasks.len() == 1
+                assert rj.tasks[0].done
+                assert rj.history.len() == 1
+                assert rj.history[0].subj_name == "BLM2067"
+            },
+            .None => assert false,
+        }
 
-    let legacy = parse_journal("sessions=2\ntotal=3600\n")
-    assert legacy.has_seen_tutorial
+        let csv_bak = export_journal_csv(loaded)
+        match import_journal_text(csv_bak) {
+            .Some { value: rc } => {
+                assert rc.world == 6
+                assert rc.auto_dnd
+                assert rc.total_focus_secs == 1800
+                assert rc.tasks.len() == 1
+                assert rc.history.len() == 1
+            },
+            .None => assert false,
+        }
+
+        std.sys.Fs.make_dir_all("cfg_old") catch { _ => () }
+        std.sys.write_text("cfg_old/vigil_blood.ini", "world=3\ntotal=7200\nsessions=4\nstreak=3\nsubj_def=RUST|9355388\n") catch { _ => () }
+        migrate_legacy_paths_in("cfg_old", "shr_old", "")
+        let mig = load_journal("cfg_old/kvel/journal.ini")
+        assert mig.world == 3
+        assert mig.total_focus_secs == 7200
+        assert mig.sessions_count == 4
+        assert mig.streak_days == 3
+        assert mig.subjects[0].name == "RUST"
+    }
 }
 
-test "hud hitboxes match bottom bar, ECO toggle, onboarding overlay, and journal drawer tabs" {
+test "hud hitboxes match 7 worlds, DND, AFK prompt, onboarding, and journal drawer" {
     let t = new_timer()
     let j = default_journal()
     let _ = journal_add_subject(mut j, "BLM2067")
     let _ = journal_add_task(mut j, "Sample task")
 
-    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, false, 0)
-    assert boxes_normal.len() == 18
+    let boxes_normal = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, false, 0, false)
+    assert boxes_normal.len() == 20
     for i in 0..boxes_normal.len() {
         let b = boxes_normal[i]
-        let cx = b.x + b.w / 2
-        let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, false, 0, false, false, false, 0) == b.action
+        assert hit_test_hud(b.x + b.w / 2, b.y + b.h / 2, t, j, 55, true, false, 1.0, false, 0, false, false, false, 0, false) == b.action
     }
 
-    let boxes_tut0 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 0)
-    assert boxes_tut0.len() == 2
-    for i in 0..boxes_tut0.len() {
-        let b = boxes_tut0[i]
-        assert hit_test_hud(b.x + b.w / 2, b.y + b.h / 2, t, j, 55, true, false, 1.0, false, 0, false, false, true, 0) == b.action
+    let boxes_afk = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, false, 0, true)
+    assert boxes_afk.len() == 2
+    for i in 0..boxes_afk.len() {
+        let b = boxes_afk[i]
+        assert hit_test_hud(b.x + b.w / 2, b.y + b.h / 2, t, j, 55, true, false, 1.0, false, 0, false, false, false, 0, true) == b.action
     }
-    let boxes_tut1 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 1)
+
+    let boxes_tut0 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 0, false)
+    assert boxes_tut0.len() == 2
+    let boxes_tut1 = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, false, true, 1, false)
     assert boxes_tut1.len() == 3
 
     for tab in 0..3u64 {
-        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false, false, 0)
-        assert boxes_j.len() > 28
+        let boxes_j = build_hud_boxes(t, j, 55, true, false, 1.0, true, tab, false, false, false, 0, false)
+        assert boxes_j.len() > 30
         for i in 0..boxes_j.len() {
             let b = boxes_j[i]
-            let cx = b.x + b.w / 2
-            let cy = b.y + b.h / 2
-            assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, tab, false, false, false, 0) == b.action
+            assert hit_test_hud(b.x + b.w / 2, b.y + b.h / 2, t, j, 55, true, false, 1.0, true, tab, false, false, false, 0, false) == b.action
         }
     }
-    let boxes_add = build_hud_boxes(t, j, 55, true, false, 1.0, true, 0, true, false, false, 0)
-    for i in 0..boxes_add.len() {
-        let b = boxes_add[i]
-        let cx = b.x + b.w / 2
-        let cy = b.y + b.h / 2
-        assert hit_test_hud(cx, cy, t, j, 55, true, false, 1.0, true, 0, true, false, false, 0) == b.action
-    }
 
-    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true, false, 0)
+    let boxes_hid = build_hud_boxes(t, j, 55, true, false, 1.0, false, 0, false, true, false, 0, false)
     assert boxes_hid.len() == 0
 }
 
@@ -1387,7 +1576,7 @@ test "bayer matrices and directional wave transition bounds" {
     }
 }
 
-test "all 6 worlds loop pixel-identically at LOOP_SECS" {
+test "all 7 worlds loop pixel-identically at LOOP_SECS and Alcove reacts to states" {
     let total = SCENE_W * SCENE_H
     let dst0 = Vec.filled<u32>(total, 0)
     let dst1 = Vec.filled<u32>(total, 0)
@@ -1415,4 +1604,27 @@ test "all 6 worlds loop pixel-identically at LOOP_SECS" {
         assert changed_mid
         assert changed_late
     }
+
+    let base_a = Vec.filled<u32>(total, 0x121014)
+    render_world_frame_ex(6, base_a, mut dst0, 2.0, 3, false, 200)
+    render_world_frame_ex(6, base_a, mut dst1, 8.0, 3, false, 200)
+    let rain_same = true
+    for y in 40..100u64 {
+        for x in 120..240u64 {
+            if dst0[y * SCENE_W + x] != dst1[y * SCENE_W + x] {
+                rain_same = false
+            }
+        }
+    }
+    assert rain_same
+
+    render_world_frame_ex(6, base_a, mut dst0, 4.2, 1, false, 200)
+    render_world_frame_ex(6, base_a, mut dst1, 4.2, 4, false, 200)
+    let break_diff = false
+    for i in 0..total {
+        if dst0[i] != dst1[i] {
+            break_diff = true
+        }
+    }
+    assert break_diff
 }

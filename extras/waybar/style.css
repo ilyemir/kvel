@@ -1,37 +1,37 @@
-#custom-vigil {
+#custom-kvel {
     padding: 0 10px;
-    color: #e5e5e5;
-    background: #0e0e11;
-    border-bottom: 1px solid #262626;
+    color: #f2e9dc;
+    background: #121014;
+    border-bottom: 1px solid #2e2933;
     font-family: "JetBrains Mono", monospace;
     font-size: 12px;
 }
 
-#custom-vigil.focus {
-    color: #f7f5f0;
-    border-bottom-color: #e85d3f;
+#custom-kvel.focus {
+    color: #f2e9dc;
+    border-bottom-color: #e08a44;
 }
 
-#custom-vigil.deep_flow,
-#custom-vigil.overflow {
-    color: #f5b84c;
-    border-bottom-color: #f5b84c;
+#custom-kvel.deep_flow,
+#custom-kvel.overflow {
+    color: #f0b45a;
+    border-bottom-color: #f0b45a;
 }
 
-#custom-vigil.break {
-    color: #7db4b8;
-    border-bottom-color: #7db4b8;
+#custom-kvel.break {
+    color: #8f99a8;
+    border-bottom-color: #8f99a8;
 }
 
-#custom-vigil.paused,
-#custom-vigil.idle {
-    color: #9ca3af;
+#custom-kvel.paused,
+#custom-kvel.idle {
+    color: #9a8f85;
 }
 
-#custom-vigil.offline {
-    color: #52525b;
+#custom-kvel.offline {
+    color: #524b57;
 }
 
-#custom-vigil.eco {
-    border-top: 1px solid #58b8b0;
+#custom-kvel.eco {
+    border-top: 1px solid #8f99a8;
 }

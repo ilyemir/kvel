@@ -1,47 +1,29 @@
-# VIGIL
+# KVEL
 
-> A minimalist, zero-bloat pixel-art study timer and Flowmodoro/Pomodoro desktop application written in the Blood programming language (`anomalyco/blood` v0.0.28) with a tiny C11 X11/PulseAudio host.
+> A minimalist pixel-art study timer and Flowmodoro/Pomodoro desktop application written in Blood (`anomalyco/blood` v0.0.28) with thin C11 platform hosts.
 
 ## Key Facts
-- Repository: https://github.com/ilyemir/vigil
-- Version: `1.5.0`
+- Repository: https://github.com/ilyemir/kvel
+- Version: `2.0.0`
 - Author: Ramazan Emir Alkan (https://github.com/ilyemir)
-- Primary Language: Blood (v0.0.28) + small C11 platform shim (X11 + libpulse-simple)
-- Binary Size: ~570 KB (Linux x86-64, stripped)
+- Language: Blood (v0.0.28) + C11 (X11/PulseAudio on Linux, Win32/`winmm` on Windows)
 - License: MIT
-- Platforms: Linux x86-64 (X11 / XWayland + PulseAudio / PipeWire-Pulse) & Windows x86-64 (Win32 + `winmm`)
+- Packaging: Debian/Ubuntu `.deb` (`kvel_2.0.0_amd64.deb`), Linux `.tar.gz`, Windows Inno Setup `.exe` and portable `.zip`
 
 ## Features
-- Six `640x360` pixel-art worlds with seamless `16.0s` loops (`32.0s` live rest cadence) verified by `blood test`: Campfire, Sakura (stop-and-go train), Dusk (smooth Lissajous moths), Midnight (untouched snow/beacon), Payphone (3-plane surface-terminated rain + `3:1` puddle ripples + calm booth), Shiro (unlit misty keep)
+- Seven `640x360` pixel-art worlds with seamless `16.0s` loops (`32.0s` live cadence): Campfire, Sakura, Dusk, Midnight, Payphone, Shiro, Alcove
 - Directional `8x8` Bayer wave-dissolve transitions (`420ms`) synced to `420ms` equal-power ambient stem crossfades
-- Study modes: Flowmodoro (`1:5` earned break, Deep Flow after 25m), non-punitive Pomodoro `25/5` & `50/10` with Overflow (`+MM:SS`), Stopwatch
-- State-reactive atmosphere (`IDLE`, `FOCUS`, `DEEP FLOW`, `PAUSED`, `BREAK` with `60%` audio ducking)
-- Battery-saver `ECO` mode (`E`), dirty-frame caching, and `MapNotify`/`UnmapNotify` render pause (`0.0%` hidden-workspace CPU)
-- `Journal` drawer (`J`) with Knight rank/XP, custom subjects, session tasks, `14D` pixel consistency strip, session history, and 4-channel ambient mixer
-- Event-driven GNOME Shell top-bar extension (`vigil@ilyemir.github.io`), Waybar module (`--waybar`), tmux/Polybar status (`--status`), atomic `$XDG_RUNTIME_DIR/vigil-status.json` IPC, and remote CLI controls (`--toggle`, `--break`, `--done`, `--next-world`, `--eco-toggle`, `--show`)
-- On-demand `44.1 kHz` PulseAudio mixer with macro-offset stereo decorrelation, low-passed procedural micro-SFX, and muted-safe completion bell
-- First-launch 3-step minimalist onboarding overlay (`has_seen_tutorial` persisted; reopen with `?` or `F1`)
-- One-click Windows packaging (`c/platform_win.c`, `windows/vigil.iss`, `windows/Install-VIGIL.bat`, `windows/Launch-VIGIL.bat`, `.github/workflows/release-windows.yml`)
-- Local study log (`~/.config/vigil_blood.ini` / `%APPDATA%\vigil\vigil_blood.ini`) with exact Howard Hinnant epoch-day streak tracking; bilingual UI (`EN` / `TR`)
+- Modes: Flowmodoro (`1:5` break), Pomodoro `25/5` & `50/10` with Overflow (`+MM:SS`), Stopwatch
+- Auto-DND hook (`--dnd`, top-bar `DND`, `--dnd-toggle`) supporting GNOME `gsettings`, `dunstctl`, and `makoctl`
+- AFK / Idle protection (15+ minute OS idle prompt via `libXss` / `GetLastInputInfo`)
+- Portable Journal backups (`--export json|csv`, `--import <file>`)
+- Legacy automatic data migration into `~/.config/kvel/journal.ini` and `~/.local/share/kvel/`
+- GNOME Shell extension (`kvel@ilyemir.github.io`), Waybar module, Hyprland snippet (`extras/hyprland/kvel.conf`), and atomic `$XDG_RUNTIME_DIR/kvel-status.json` IPC
+- Battery-saver `ECO` mode (`E`) and bilingual UI (`EN` / `TR`)
 
-## Build & Run
+## Build & Package
 ```sh
-curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
-git clone https://github.com/ilyemir/vigil.git && cd vigil
-blood check && blood test && blood build -o vigil && ./vigil --smoke-test
-./install.sh --desktop
+blood check && blood test && blood build -o kvel && ./kvel --smoke-test
+./packaging/build-deb.sh
 ```
-
-## File Map
-- `package.blood`: Blood manifest (`1.4.0`) & Linux FFI configuration
-- `main.blood`: App entry, CLI flags, IPC polling, dirty-frame/`ECO` loop, unit tests
-- `theme.blood`: World metadata (`EN`/`TR`), accents, `16.0s` loop constant, audio presets
-- `canvas.blood`: `640x360` pixel buffer, Bayer matrices, `ECO`/frosted panels, `5x7` bitmap font
-- `scenes.blood`: Seamless `16.0s` / `32.0s`-rest animations for all 6 worlds
-- `hud.blood`: Unified `HitBox` layout, `ECO` toggle, overflow UI, `14D` consistency strip
-- `timer.blood`: Timer state machine with Pomodoro overflow & mood state
-- `journal.blood`: Persistent settings, epoch-day streaks, custom subjects, tasks, `14D` history
-- `c/platform_linux.c`: C11 X11 window host (`_NET_WM_ICON`, visibility), equal-power stereo audio mixer, micro-SFX, IPC & notifications
-- `extras/gnome-extension/vigil@ilyemir.github.io/`: Event-driven GNOME Shell 45–51 top-bar extension
-- `extras/waybar/`: Ready-to-use Waybar JSONC module & CSS

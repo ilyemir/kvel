@@ -1,0 +1,42 @@
+.kvel-panel-box {
+    spacing: 5px;
+    padding: 0 4px;
+}
+
+.kvel-dot {
+    font-size: 9px;
+}
+
+.kvel-dot-focus {
+    color: #e08a44;
+}
+
+.kvel-dot-deep,
+.kvel-dot-overflow {
+    color: #f0b45a;
+}
+
+.kvel-dot-break {
+    color: #8f99a8;
+}
+
+.kvel-dot-paused,
+.kvel-dot-idle {
+    color: #9a8f85;
+}
+
+.kvel-dot-offline {
+    color: #524b57;
+}
+
+.kvel-label {
+    font-family: "JetBrains Mono", "Liberation Mono", monospace;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.kvel-menu-summary {
+    font-family: "JetBrains Mono", "Liberation Mono", monospace;
+    font-size: 11px;
+    color: #9a8f85;
+}

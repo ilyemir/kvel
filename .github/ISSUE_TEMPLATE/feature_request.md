@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest a feature, world theme, or soundscape improvement
+about: Suggest a feature, world theme, or soundscape improvement for KVEL
 title: "[Feature]: "
 labels: enhancement
 ---

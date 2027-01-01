@@ -6,6 +6,7 @@
 #include <X11/keysym.h>
 #include <pulse/simple.h>
 #include <pulse/error.h>
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -45,6 +46,30 @@ static int g_audio_started = 0;
 static volatile sig_atomic_t g_sig_quit = 0;
 static int g_status_owned = 0;
 
+static int g_dnd_active = 0;
+static int g_prev_gnome_banners = -1;
+static int g_prev_dunst_paused = -1;
+static int g_prev_mako_dnd = -1;
+
+typedef struct {
+    Window window;
+    int state;
+    int kind;
+    unsigned long til_or_since;
+    unsigned long idle;
+    unsigned long eventMask;
+} KvelXssInfo;
+
+typedef int (*xss_query_ext_fn)(Display *, int *, int *);
+typedef KvelXssInfo *(*xss_alloc_info_fn)(void);
+typedef int (*xss_query_info_fn)(Display *, Drawable, KvelXssInfo *);
+
+static int g_xss_init = 0;
+static int g_xss_ok = 0;
+static void *g_xss_lib = NULL;
+static xss_query_info_fn g_xss_query_info = NULL;
+static KvelXssInfo *g_xss_info = NULL;
+
 typedef struct {
     int16_t *samples;
     size_t len;
@@ -62,19 +87,156 @@ static void build_ipc_paths(char *status_buf, size_t status_sz, char *cmd_buf, s
     const char *rt = getenv("XDG_RUNTIME_DIR");
     if (rt && rt[0] != '\0') {
         if (status_buf && status_sz > 0) {
-            snprintf(status_buf, status_sz, "%s/vigil-status.json", rt);
+            snprintf(status_buf, status_sz, "%s/kvel-status.json", rt);
         }
         if (cmd_buf && cmd_sz > 0) {
-            snprintf(cmd_buf, cmd_sz, "%s/vigil.cmd", rt);
+            snprintf(cmd_buf, cmd_sz, "%s/kvel.cmd", rt);
         }
     } else {
         unsigned long uid = (unsigned long)getuid();
         if (status_buf && status_sz > 0) {
-            snprintf(status_buf, status_sz, "/tmp/vigil-%lu-status.json", uid);
+            snprintf(status_buf, status_sz, "/tmp/kvel-%lu-status.json", uid);
         }
         if (cmd_buf && cmd_sz > 0) {
-            snprintf(cmd_buf, cmd_sz, "/tmp/vigil-%lu.cmd", uid);
+            snprintf(cmd_buf, cmd_sz, "/tmp/kvel-%lu.cmd", uid);
         }
+    }
+}
+
+static int cmd_in_path(const char *bin) {
+    const char *path = getenv("PATH");
+    if (!path || !bin || bin[0] == '\0') return 0;
+    const char *p = path;
+    char full[1024];
+    while (*p) {
+        const char *sep = strchr(p, ':');
+        size_t len = sep ? (size_t)(sep - p) : strlen(p);
+        if (len > 0 && len + strlen(bin) + 2 < sizeof(full)) {
+            memcpy(full, p, len);
+            full[len] = '/';
+            strcpy(full + len + 1, bin);
+            if (access(full, X_OK) == 0) return 1;
+        }
+        if (!sep) break;
+        p = sep + 1;
+    }
+    return 0;
+}
+
+static int run_capture(char *const argv[], char *out, size_t out_sz) {
+    if (out && out_sz > 0) out[0] = '\0';
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        dup2(pfd[1], 1);
+        close(pfd[1]);
+        int nfd = open("/dev/null", O_RDWR);
+        if (nfd >= 0) {
+            dup2(nfd, 0);
+            dup2(nfd, 2);
+            if (nfd > 2) close(nfd);
+        }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t got = 0;
+    if (out && out_sz > 1) {
+        while (got + 1 < out_sz) {
+            ssize_t r = read(pfd[0], out + got, out_sz - 1 - got);
+            if (r <= 0) break;
+            got += (size_t)r;
+        }
+        out[got] = '\0';
+    }
+    close(pfd[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void run_quiet(char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) return;
+    if (pid == 0) {
+        int nfd = open("/dev/null", O_RDWR);
+        if (nfd >= 0) {
+            dup2(nfd, 0);
+            dup2(nfd, 1);
+            dup2(nfd, 2);
+            if (nfd > 2) close(nfd);
+        }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    waitpid(pid, NULL, 0);
+}
+
+void kvel_dnd_set(int32_t active) {
+    if (active) {
+        if (g_dnd_active) return;
+        g_prev_gnome_banners = -1;
+        g_prev_dunst_paused = -1;
+        g_prev_mako_dnd = -1;
+        char buf[256];
+
+        if (cmd_in_path("dunstctl")) {
+            char *q[] = {"dunstctl", "is-paused", NULL};
+            if (run_capture(q, buf, sizeof(buf)) == 0) {
+                g_prev_dunst_paused = (strstr(buf, "true") != NULL) ? 1 : 0;
+                if (g_prev_dunst_paused == 0) {
+                    char *s[] = {"dunstctl", "set-paused", "true", NULL};
+                    run_quiet(s);
+                }
+            }
+        }
+        if (cmd_in_path("makoctl")) {
+            char *q[] = {"makoctl", "mode", NULL};
+            if (run_capture(q, buf, sizeof(buf)) == 0) {
+                g_prev_mako_dnd = (strstr(buf, "do-not-disturb") != NULL) ? 1 : 0;
+                if (g_prev_mako_dnd == 0) {
+                    char *s[] = {"makoctl", "mode", "-a", "do-not-disturb", NULL};
+                    run_quiet(s);
+                }
+            }
+        }
+        if (cmd_in_path("gsettings")) {
+            char *q[] = {"gsettings", "get", "org.gnome.desktop.notifications", "show-banners", NULL};
+            if (run_capture(q, buf, sizeof(buf)) == 0 &&
+                (strstr(buf, "true") != NULL || strstr(buf, "false") != NULL)) {
+                g_prev_gnome_banners = (strstr(buf, "true") != NULL) ? 1 : 0;
+                if (g_prev_gnome_banners == 1) {
+                    char *s[] = {"gsettings", "set", "org.gnome.desktop.notifications", "show-banners", "false", NULL};
+                    run_quiet(s);
+                }
+            }
+        }
+        g_dnd_active = 1;
+    } else {
+        if (!g_dnd_active) return;
+        if (g_prev_dunst_paused == 0) {
+            char *r[] = {"dunstctl", "set-paused", "false", NULL};
+            run_quiet(r);
+        }
+        if (g_prev_mako_dnd == 0) {
+            char *r[] = {"makoctl", "mode", "-r", "do-not-disturb", NULL};
+            run_quiet(r);
+        }
+        if (g_prev_gnome_banners == 1) {
+            char *r[] = {"gsettings", "set", "org.gnome.desktop.notifications", "show-banners", "true", NULL};
+            run_quiet(r);
+        }
+        g_prev_gnome_banners = -1;
+        g_prev_dunst_paused = -1;
+        g_prev_mako_dnd = -1;
+        g_dnd_active = 0;
     }
 }
 
@@ -109,6 +271,11 @@ static void cleanup_owned_ipc(void) {
     g_status_owned = 0;
 }
 
+static void cleanup_on_exit(void) {
+    kvel_dnd_set(0);
+    cleanup_owned_ipc();
+}
+
 static void install_signal_handlers(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -117,7 +284,9 @@ static void install_signal_handlers(void) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
-    atexit(cleanup_owned_ipc);
+    sigaction(SIGHUP, &sa, NULL);
+    sigaction(SIGQUIT, &sa, NULL);
+    atexit(cleanup_on_exit);
 }
 
 static void load_pcm(PcmStem *stem, const char *rel_path, int start_pct) {
@@ -126,10 +295,17 @@ static void load_pcm(PcmStem *stem, const char *rel_path, int start_pct) {
         const char *home = getenv("HOME");
         if (home && home[0] != '\0') {
             char alt[1024];
-            int n = snprintf(alt, sizeof(alt), "%s/.local/share/vigil/%s", home, rel_path);
+            int n = snprintf(alt, sizeof(alt), "%s/.local/share/kvel/%s", home, rel_path);
             if (n > 0 && (size_t)n < sizeof(alt)) {
                 f = fopen(alt, "rb");
             }
+        }
+    }
+    if (!f) {
+        char sys_alt[1024];
+        int n = snprintf(sys_alt, sizeof(sys_alt), "/usr/share/kvel/%s", rel_path);
+        if (n > 0 && (size_t)n < sizeof(sys_alt)) {
+            f = fopen(sys_alt, "rb");
         }
     }
     if (!f) return;
@@ -269,7 +445,7 @@ static void *audio_main(void *arg) {
         }
 
         if (!pa) {
-            pa = pa_simple_new(NULL, "VIGIL", PA_STREAM_PLAYBACK, NULL, "Ambient Focus", &ss, NULL, NULL, &err);
+            pa = pa_simple_new(NULL, "KVEL", PA_STREAM_PLAYBACK, NULL, "Ambient Focus", &ss, NULL, NULL, &err);
             if (!pa) {
                 sleep_ms_internal(120);
                 continue;
@@ -362,7 +538,7 @@ static void *audio_main(void *arg) {
     return NULL;
 }
 
-int32_t vigil_audio_init(void) {
+int32_t kvel_audio_init(void) {
     if (g_audio_started) return 1;
     load_pcm(&g_campfire, "assets/audio/campfire.pcm", 17);
     load_pcm(&g_rain, "assets/audio/rain.pcm", 31);
@@ -377,7 +553,7 @@ int32_t vigil_audio_init(void) {
     return 0;
 }
 
-void vigil_audio_shutdown(void) {
+void kvel_audio_shutdown(void) {
     if (!g_audio_started) return;
     atomic_store(&g_audio_stop, 1);
     pthread_join(g_audio_thread, NULL);
@@ -389,7 +565,7 @@ void vigil_audio_shutdown(void) {
     free(g_bell.samples); g_bell.samples = NULL; g_bell.len = 0;
 }
 
-void vigil_audio_set_levels(float campfire, float rain, float wind, float brown, float master, int32_t muted, float duck) {
+void kvel_audio_set_levels(float campfire, float rain, float wind, float brown, float master, int32_t muted, float duck) {
     atomic_store(&g_tgt_campfire, campfire);
     atomic_store(&g_tgt_rain, rain);
     atomic_store(&g_tgt_wind, wind);
@@ -399,20 +575,19 @@ void vigil_audio_set_levels(float campfire, float rain, float wind, float brown,
     atomic_store(&g_duck, duck);
 }
 
-void vigil_audio_bell(void) {
+void kvel_audio_bell(void) {
     atomic_store(&g_bell_req, 1);
 }
 
-void vigil_audio_sfx(int32_t kind) {
+void kvel_audio_sfx(int32_t kind) {
     atomic_store(&g_sfx_req, kind);
 }
 
-void vigil_audio_click(void) {
+void kvel_audio_click(void) {
     atomic_store(&g_sfx_req, 1);
 }
 
-// IPC: atomic status JSON, command mailbox, Waybar/tmux readers, notifications.
-void vigil_status_write(const uint8_t *json, size_t len) {
+void kvel_status_write(const uint8_t *json, size_t len) {
     if (!json || len == 0) return;
     char sp[512], tmp[528];
     build_ipc_paths(sp, sizeof(sp), NULL, 0);
@@ -433,11 +608,11 @@ void vigil_status_write(const uint8_t *json, size_t len) {
     }
 }
 
-void vigil_status_clear(void) {
+void kvel_status_clear(void) {
     cleanup_owned_ipc();
 }
 
-int32_t vigil_get_pid(void) {
+int32_t kvel_get_pid(void) {
     return (int32_t)getpid();
 }
 
@@ -473,7 +648,33 @@ static void raise_window_x11(void) {
     g_win_dirty = 1;
 }
 
-int32_t vigil_ipc_poll_cmd(void) {
+uint64_t kvel_os_idle_ms(void) {
+    if (!g_dpy) return 0;
+    if (!g_xss_init) {
+        g_xss_init = 1;
+        g_xss_lib = dlopen("libXss.so.1", RTLD_LAZY);
+        if (g_xss_lib) {
+            xss_query_ext_fn qext = (xss_query_ext_fn)dlsym(g_xss_lib, "XScreenSaverQueryExtension");
+            xss_alloc_info_fn alloc_fn = (xss_alloc_info_fn)dlsym(g_xss_lib, "XScreenSaverAllocInfo");
+            xss_query_info_fn qinfo = (xss_query_info_fn)dlsym(g_xss_lib, "XScreenSaverQueryInfo");
+            int evb = 0, errb = 0;
+            if (qext && alloc_fn && qinfo && qext(g_dpy, &evb, &errb)) {
+                g_xss_info = alloc_fn();
+                if (g_xss_info) {
+                    g_xss_query_info = qinfo;
+                    g_xss_ok = 1;
+                }
+            }
+        }
+    }
+    if (!g_xss_ok || !g_xss_query_info || !g_xss_info) return 0;
+    if (g_xss_query_info(g_dpy, DefaultRootWindow(g_dpy), g_xss_info)) {
+        return (uint64_t)g_xss_info->idle;
+    }
+    return 0;
+}
+
+int32_t kvel_ipc_poll_cmd(void) {
     char cp[512];
     build_ipc_paths(NULL, 0, cp, sizeof(cp));
     FILE *f = fopen(cp, "rb");
@@ -482,7 +683,7 @@ int32_t vigil_ipc_poll_cmd(void) {
     fclose(f);
     unlink(cp);
     int code = 0;
-    if (ch >= '1' && ch <= '6') {
+    if (ch >= '1' && ch <= '7') {
         code = ch - '0';
     }
     if (code == 6) {
@@ -491,8 +692,8 @@ int32_t vigil_ipc_poll_cmd(void) {
     return code;
 }
 
-int32_t vigil_ipc_send_cmd(int32_t cmd_code) {
-    if (cmd_code < 1 || cmd_code > 6) return 0;
+int32_t kvel_ipc_send_cmd(int32_t cmd_code) {
+    if (cmd_code < 1 || cmd_code > 7) return 0;
     char sp[512], cp[512], tmp[528];
     build_ipc_paths(sp, sizeof(sp), cp, sizeof(cp));
     int pid = read_status_pid(sp);
@@ -566,13 +767,13 @@ static void fmt_hm(long secs, char *out, size_t out_sz) {
     else snprintf(out, out_sz, "%ldm", m);
 }
 
-int32_t vigil_cli_print_status(int32_t waybar_json) {
+int32_t kvel_cli_print_status(int32_t waybar_json) {
     char sp[512];
     build_ipc_paths(sp, sizeof(sp), NULL, 0);
     FILE *f = fopen(sp, "rb");
     if (!f) {
         if (waybar_json) {
-            printf("{\"text\":\"VIGIL\",\"alt\":\"offline\",\"tooltip\":\"VIGIL is offline (click to launch)\",\"class\":\"offline\",\"percentage\":0}\n");
+            printf("{\"text\":\"KVEL\",\"alt\":\"offline\",\"tooltip\":\"KVEL is offline (click to launch)\",\"class\":\"offline\",\"percentage\":0}\n");
         } else {
             printf("OFFLINE\n");
         }
@@ -587,7 +788,7 @@ int32_t vigil_cli_print_status(int32_t waybar_json) {
     if (pid <= 1 || kill((pid_t)pid, 0) != 0) {
         unlink(sp);
         if (waybar_json) {
-            printf("{\"text\":\"VIGIL\",\"alt\":\"offline\",\"tooltip\":\"VIGIL is offline (click to launch)\",\"class\":\"offline\",\"percentage\":0}\n");
+            printf("{\"text\":\"KVEL\",\"alt\":\"offline\",\"tooltip\":\"KVEL is offline (click to launch)\",\"class\":\"offline\",\"percentage\":0}\n");
         } else {
             printf("OFFLINE\n");
         }
@@ -620,7 +821,7 @@ int32_t vigil_cli_print_status(int32_t waybar_json) {
     fmt_hm(today_s, today_hm, sizeof(today_hm));
     fmt_hm(goal_s, goal_hm, sizeof(goal_hm));
 
-    const char *text_fmt = (strcmp(state, "idle") == 0) ? "VIGIL %s" : "%s · %s";
+    const char *text_fmt = (strcmp(state, "idle") == 0) ? "KVEL %s" : "%s · %s";
     char text[96];
     if (strcmp(state, "idle") == 0) {
         snprintf(text, sizeof(text), text_fmt, disp);
@@ -631,12 +832,12 @@ int32_t vigil_cli_print_status(int32_t waybar_json) {
     }
     char cls[64];
     snprintf(cls, sizeof(cls), "%s%s", state, eco ? " eco" : "");
-    printf("{\"text\":\"%s\",\"alt\":\"%s\",\"tooltip\":\"VIGIL · %s · %s\\nMode: %s · Today: %s / %s · Streak: %ldd%s\",\"class\":\"%s\",\"percentage\":%ld}\n",
+    printf("{\"text\":\"%s\",\"alt\":\"%s\",\"tooltip\":\"KVEL · %s · %s\\nMode: %s · Today: %s / %s · Streak: %ldd%s\",\"class\":\"%s\",\"percentage\":%ld}\n",
            text, state, world, subj, mode, today_hm, goal_hm, streak, eco ? " · ECO" : "", cls, progress);
     return 1;
 }
 
-void vigil_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t blen) {
+void kvel_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t blen) {
     char tbuf[128], bbuf[256];
     size_t tn = tlen < sizeof(tbuf) - 1 ? tlen : sizeof(tbuf) - 1;
     size_t bn = blen < sizeof(bbuf) - 1 ? blen : sizeof(bbuf) - 1;
@@ -658,7 +859,7 @@ void vigil_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t
                 dup2(null_fd, 2);
                 if (null_fd > 2) close(null_fd);
             }
-            execlp("notify-send", "notify-send", "-a", "VIGIL", "-i", "vigil", tbuf, bbuf, (char *)NULL);
+            execlp("notify-send", "notify-send", "-a", "KVEL", "-i", "kvel", tbuf, bbuf, (char *)NULL);
             _exit(127);
         }
         _exit(0);
@@ -666,7 +867,7 @@ void vigil_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t
     waitpid(pid, NULL, 0);
 }
 
-uint64_t vigil_today_ymd(void) {
+uint64_t kvel_today_ymd(void) {
     time_t now = time(NULL);
     struct tm lt;
     localtime_r(&now, &lt);
@@ -675,7 +876,7 @@ uint64_t vigil_today_ymd(void) {
            (uint64_t)lt.tm_mday;
 }
 
-uint64_t vigil_ymd_to_epoch_day(uint64_t ymd) {
+uint64_t kvel_ymd_to_epoch_day(uint64_t ymd) {
     int64_t y = (int64_t)(ymd / 10000ULL);
     int64_t m = (int64_t)((ymd / 100ULL) % 100ULL);
     int64_t d = (int64_t)(ymd % 100ULL);
@@ -690,7 +891,6 @@ uint64_t vigil_ymd_to_epoch_day(uint64_t ymd) {
     return days > 0 ? (uint64_t)days : 0;
 }
 
-// 16x16 ARGB icon extracted pixel-for-pixel from assets/logo.png
 static const uint32_t g_icon_16[16 * 16] = {
     0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126, 0xFF242126,
     0xFF242126, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF0A0A0C, 0xFF242126,
@@ -747,7 +947,7 @@ static void toggle_fullscreen_x11(void) {
     set_fullscreen_x11(!g_fullscreen);
 }
 
-int32_t vigil_win_open(int32_t w, int32_t h) {
+int32_t kvel_win_open(int32_t w, int32_t h) {
     install_signal_handlers();
     g_dpy = XOpenDisplay(NULL);
     if (!g_dpy) return 0;
@@ -779,12 +979,12 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
         BlackPixel(g_dpy, screen),
         BlackPixel(g_dpy, screen)
     );
-    XStoreName(g_dpy, g_win, "VIGIL");
+    XStoreName(g_dpy, g_win, "KVEL");
 
     XClassHint *class_hint = XAllocClassHint();
     if (class_hint) {
-        class_hint->res_name = (char *)"vigil";
-        class_hint->res_class = (char *)"VIGIL";
+        class_hint->res_name = (char *)"kvel";
+        class_hint->res_class = (char *)"KVEL";
         XSetClassHint(g_dpy, g_win, class_hint);
         XFree(class_hint);
     }
@@ -826,7 +1026,11 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
     return 1;
 }
 
-void vigil_win_close(void) {
+void kvel_win_close(void) {
+    if (g_xss_info) {
+        XFree(g_xss_info);
+        g_xss_info = NULL;
+    }
     if (g_ximg) {
         g_ximg->data = NULL;
         XDestroyImage(g_ximg);
@@ -843,19 +1047,19 @@ void vigil_win_close(void) {
     }
 }
 
-void vigil_win_set_fullscreen(int32_t enable) {
+void kvel_win_set_fullscreen(int32_t enable) {
     set_fullscreen_x11(enable);
 }
 
-void vigil_win_toggle_fullscreen(void) {
+void kvel_win_toggle_fullscreen(void) {
     toggle_fullscreen_x11();
 }
 
-int32_t vigil_win_is_visible(void) {
+int32_t kvel_win_is_visible(void) {
     return g_win_visible ? 1 : 0;
 }
 
-int32_t vigil_win_take_expose(void) {
+int32_t kvel_win_take_expose(void) {
     int d = g_win_dirty;
     g_win_dirty = 0;
     return d ? 1 : 0;
@@ -879,7 +1083,7 @@ static inline void map_to_scene(int mx, int my, int *sx, int *sy) {
     *sy = y;
 }
 
-uint32_t vigil_win_poll_event(void) {
+uint32_t kvel_win_poll_event(void) {
     if (g_sig_quit) return (1u << 24);
     if (!g_dpy) return (1u << 24);
     while (XPending(g_dpy) > 0) {
@@ -954,7 +1158,7 @@ uint32_t vigil_win_poll_event(void) {
     return e;
 }
 
-void vigil_win_present(const uint32_t *pixels, size_t count) {
+void kvel_win_present(const uint32_t *pixels, size_t count) {
     if (!g_dpy || !g_win || !g_win_visible || count < (size_t)(SCENE_W * SCENE_H)) return;
     int ww = g_win_w;
     int wh = g_win_h;
@@ -1024,11 +1228,11 @@ void vigil_win_present(const uint32_t *pixels, size_t count) {
     XFlush(g_dpy);
 }
 
-void vigil_sleep_ms(int32_t ms) {
+void kvel_sleep_ms(int32_t ms) {
     sleep_ms_internal(ms);
 }
 
-uint64_t vigil_now_ms(void) {
+uint64_t kvel_now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);

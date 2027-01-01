@@ -1,4 +1,8 @@
-vigil
+kvel
+kvel.exe
+dist/
+*.deb
+*.tar.gz
 *.o
 *.tmp
 .DS_Store

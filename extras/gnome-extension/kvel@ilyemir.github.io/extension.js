@@ -9,29 +9,32 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 const STATE_DOT_CLASS = {
-    focus: 'vigil-dot-focus',
-    deep_flow: 'vigil-dot-deep',
-    overflow: 'vigil-dot-overflow',
-    break: 'vigil-dot-break',
-    paused: 'vigil-dot-paused',
-    idle: 'vigil-dot-idle',
-    offline: 'vigil-dot-offline',
+    focus: 'kvel-dot-focus',
+    deep_flow: 'kvel-dot-deep',
+    overflow: 'kvel-dot-overflow',
+    break: 'kvel-dot-break',
+    paused: 'kvel-dot-paused',
+    idle: 'kvel-dot-idle',
+    offline: 'kvel-dot-offline',
 };
 
 function statusFilePath() {
     const rt = GLib.getenv('XDG_RUNTIME_DIR');
     if (rt && rt.length > 0) {
-        return GLib.build_filenamev([rt, 'vigil-status.json']);
+        return GLib.build_filenamev([rt, 'kvel-status.json']);
     }
-    return `/tmp/vigil-${GLib.get_user_name()}-status.json`;
+    return `/tmp/kvel-${GLib.get_user_name()}-status.json`;
 }
 
-function vigilBinPath() {
-    const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'vigil']);
+function kvelBinPath() {
+    const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'kvel']);
     if (GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE)) {
         return local;
     }
-    return 'vigil';
+    if (GLib.file_test('/usr/bin/kvel', GLib.FileTest.IS_EXECUTABLE)) {
+        return '/usr/bin/kvel';
+    }
+    return 'kvel';
 }
 
 function fmtHm(secs) {
@@ -49,31 +52,31 @@ function isPidAlive(pid) {
     }
 }
 
-export default class VigilExtension extends Extension {
+export default class KvelExtension extends Extension {
     enable() {
-        this._indicator = new PanelMenu.Button(0.0, 'VIGIL', false);
-        this._indicator.add_style_class_name('vigil-panel-button');
+        this._indicator = new PanelMenu.Button(0.0, 'KVEL', false);
+        this._indicator.add_style_class_name('kvel-panel-button');
 
         this._box = new St.BoxLayout({
-            style_class: 'vigil-panel-box',
+            style_class: 'kvel-panel-box',
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._dot = new St.Label({
             text: '●',
-            style_class: 'vigil-dot vigil-dot-offline',
+            style_class: 'kvel-dot kvel-dot-offline',
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._label = new St.Label({
-            text: 'VIGIL',
-            style_class: 'vigil-label',
+            text: 'KVEL',
+            style_class: 'kvel-label',
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._box.add_child(this._dot);
         this._box.add_child(this._label);
         this._indicator.add_child(this._box);
 
-        this._summaryItem = new PopupMenu.PopupMenuItem('VIGIL is offline', {reactive: false});
-        this._summaryItem.label.add_style_class_name('vigil-menu-summary');
+        this._summaryItem = new PopupMenu.PopupMenuItem('KVEL is offline', {reactive: false});
+        this._summaryItem.label.add_style_class_name('kvel-menu-summary');
         this._indicator.menu.addMenuItem(this._summaryItem);
         this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -82,8 +85,9 @@ export default class VigilExtension extends Extension {
         this._addAction('Finish Session', '--done');
         this._addAction('Switch World', '--next-world');
         this._ecoItem = this._addAction('Battery Saver (ECO)', '--eco-toggle');
+        this._dndItem = this._addAction('Auto-DND', '--dnd-toggle');
         this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._addAction('Open VIGIL Window', '--show');
+        this._addAction('Open KVEL Window', '--show');
 
         this._indicator.connect('button-press-event', (_actor, event) => {
             if (event.get_button() === 2) {
@@ -120,11 +124,10 @@ export default class VigilExtension extends Extension {
     }
 
     _runCmd(flag) {
-        const bin = vigilBinPath();
+        const bin = kvelBinPath();
         try {
             GLib.spawn_command_line_async(`${GLib.shell_quote(bin)} ${flag}`);
         } catch (_e) {
-            // Ignore launch failures silently in shell chrome.
         }
     }
 
@@ -132,15 +135,16 @@ export default class VigilExtension extends Extension {
         for (const cls of Object.values(STATE_DOT_CLASS)) {
             this._dot.remove_style_class_name(cls);
         }
-        this._dot.add_style_class_name(STATE_DOT_CLASS[state] || 'vigil-dot-offline');
+        this._dot.add_style_class_name(STATE_DOT_CLASS[state] || 'kvel-dot-offline');
     }
 
     _setOffline() {
         this._setDotState('offline');
-        this._label.set_text('VIGIL');
-        this._summaryItem.label.set_text('Offline — click Start / Pause to launch');
+        this._label.set_text('KVEL');
+        this._summaryItem.label.set_text('Offline: click Start / Pause to launch');
         this._toggleItem.label.set_text('Launch & Start');
         this._ecoItem.label.set_text('Battery Saver (ECO)');
+        this._dndItem.label.set_text('Auto-DND');
         if (this._livenessId !== null) {
             GLib.source_remove(this._livenessId);
             this._livenessId = null;
@@ -175,6 +179,7 @@ export default class VigilExtension extends Extension {
             const world = data.world || '';
             const mode = data.mode || '';
             const eco = Boolean(data.eco);
+            const dnd = Boolean(data.dnd);
             const today = fmtHm(Number(data.today_secs || 0));
             const goal = fmtHm(Number(data.goal_secs || 10800));
             const streak = Number(data.streak || 0);
@@ -182,14 +187,14 @@ export default class VigilExtension extends Extension {
             this._setDotState(state);
             const ecoSuffix = eco ? ' ECO' : '';
             if (state === 'idle') {
-                this._label.set_text(`VIGIL ${disp}${ecoSuffix}`);
+                this._label.set_text(`KVEL ${disp}${ecoSuffix}`);
             } else if (state === 'break') {
                 this._label.set_text(`BRK ${disp}${ecoSuffix}`);
             } else {
                 this._label.set_text(`${disp} · ${subj}${ecoSuffix}`);
             }
             this._summaryItem.label.set_text(
-                `${world} · ${mode} · ${today}/${goal} · ${streak}d${eco ? ' · ECO' : ''}`
+                `${world} · ${mode} · ${today}/${goal} · ${streak}d${eco ? ' · ECO' : ''}${dnd ? ' · DND' : ''}`
             );
             this._toggleItem.label.set_text(
                 (state === 'focus' || state === 'deep_flow' || state === 'overflow' || state === 'break')
@@ -197,6 +202,7 @@ export default class VigilExtension extends Extension {
                     : 'Start / Resume'
             );
             this._ecoItem.label.set_text(eco ? 'Battery Saver (ECO: ON)' : 'Battery Saver (ECO: OFF)');
+            this._dndItem.label.set_text(dnd ? 'Auto-DND (ON)' : 'Auto-DND (OFF)');
             this._ensureLivenessTimer();
         } catch (_e) {
             this._setOffline();

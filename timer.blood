@@ -1,9 +1,9 @@
-namespace vigil
+namespace kvel
+
+pub const AFK_THRESHOLD_MS: u64 = 15 * 60 * 1000
 
 pub struct TimerState {
-    // mode: 0=Flowmodoro, 1=Pomo 25/5, 2=Pomo 50/10, 3=Stopwatch
     pub mode: u64
-    // phase: 0=Idle, 1=Focus, 2=Break
     pub phase: u64
     pub running: bool
     pub overflow: bool
@@ -39,8 +39,6 @@ pub fn timer_is_deep_flow(t: TimerState) -> bool {
     t.phase == 1 && t.running && (t.elapsed_ms >= 25 * 60 * 1000 || t.overflow)
 }
 
-// Mood state for state-reactive worlds & atmosphere:
-// 0=IDLE, 1=FOCUS, 2=DEEP_FLOW, 3=PAUSED, 4=BREAK
 pub fn timer_mood(t: TimerState) -> u64 {
     if t.phase == 0 {
         0
@@ -73,6 +71,17 @@ pub fn timer_cycle_mode(mut t: TimerState) {
         t.elapsed_ms = 0
         t.overflow = false
         t.target_ms = if t.mode == 1 { 25 * 60 * 1000 } else if t.mode == 2 { 50 * 60 * 1000 } else { 0 }
+    }
+}
+
+pub fn timer_discard_idle(mut t: TimerState, discard_ms: u64) {
+    if discard_ms >= t.elapsed_ms {
+        t.elapsed_ms = 0
+    } else {
+        t.elapsed_ms -= discard_ms
+    }
+    if t.target_ms > 0 && t.elapsed_ms < t.target_ms {
+        t.overflow = false
     }
 }
 
@@ -114,7 +123,6 @@ pub fn timer_finish(mut t: TimerState) -> u64 {
     added
 }
 
-// Returns true once when a focus target reaches overflow or a break completes.
 pub fn timer_tick(mut t: TimerState, dt_ms: u64) -> bool {
     if !t.running || t.phase == 0 {
         return false

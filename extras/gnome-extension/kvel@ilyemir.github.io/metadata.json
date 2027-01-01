@@ -1,0 +1,16 @@
+{
+    "uuid": "kvel@ilyemir.github.io",
+    "name": "KVEL Focus Timer",
+    "description": "Event-driven top-bar status indicator and quick controls for KVEL (zero polling while offline).",
+    "version-name": "2.0.0",
+    "shell-version": [
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "50",
+        "51"
+    ],
+    "url": "https://github.com/ilyemir/kvel"
+}

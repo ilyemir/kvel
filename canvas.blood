@@ -1,4 +1,4 @@
-namespace vigil
+namespace kvel
 
 pub const PI: f64 = 3.14159265358979323846
 pub const TAU: f64 = 6.28318530717958647692

@@ -60,10 +60,10 @@ static void build_ipc_paths(char *status_buf, size_t status_sz, char *cmd_buf, s
         strcpy(tmp, ".\\");
     }
     if (status_buf && status_sz > 0) {
-        snprintf(status_buf, status_sz, "%svigil-status.json", tmp);
+        snprintf(status_buf, status_sz, "%skvel-status.json", tmp);
     }
     if (cmd_buf && cmd_sz > 0) {
-        snprintf(cmd_buf, cmd_sz, "%svigil.cmd", tmp);
+        snprintf(cmd_buf, cmd_sz, "%skvel.cmd", tmp);
     }
 }
 
@@ -354,7 +354,7 @@ static DWORD WINAPI audio_main(LPVOID arg) {
     return 0;
 }
 
-int32_t vigil_audio_init(void) {
+int32_t kvel_audio_init(void) {
     if (g_audio_started) return 1;
     load_pcm(&g_campfire, "assets\\audio\\campfire.pcm", 17);
     load_pcm(&g_rain, "assets\\audio\\rain.pcm", 31);
@@ -370,7 +370,7 @@ int32_t vigil_audio_init(void) {
     return 0;
 }
 
-void vigil_audio_shutdown(void) {
+void kvel_audio_shutdown(void) {
     if (!g_audio_started) return;
     atomic_store(&g_audio_stop, 1);
     WaitForSingleObject(g_audio_thread, 2000);
@@ -384,7 +384,7 @@ void vigil_audio_shutdown(void) {
     free(g_bell.samples); g_bell.samples = NULL; g_bell.len = 0;
 }
 
-void vigil_audio_set_levels(float campfire, float rain, float wind, float brown, float master, int32_t muted, float duck) {
+void kvel_audio_set_levels(float campfire, float rain, float wind, float brown, float master, int32_t muted, float duck) {
     atomic_store(&g_tgt_campfire, campfire);
     atomic_store(&g_tgt_rain, rain);
     atomic_store(&g_tgt_wind, wind);
@@ -394,11 +394,22 @@ void vigil_audio_set_levels(float campfire, float rain, float wind, float brown,
     atomic_store(&g_duck, duck);
 }
 
-void vigil_audio_bell(void) { atomic_store(&g_bell_req, 1); }
-void vigil_audio_sfx(int32_t kind) { atomic_store(&g_sfx_req, kind); }
-void vigil_audio_click(void) { atomic_store(&g_sfx_req, 1); }
+void kvel_audio_bell(void) { atomic_store(&g_bell_req, 1); }
+void kvel_audio_sfx(int32_t kind) { atomic_store(&g_sfx_req, kind); }
+void kvel_audio_click(void) { atomic_store(&g_sfx_req, 1); }
+void kvel_dnd_set(int32_t active) { (void)active; }
 
-void vigil_status_write(const uint8_t *json, size_t len) {
+uint64_t kvel_os_idle_ms(void) {
+    LASTINPUTINFO lii;
+    memset(&lii, 0, sizeof(lii));
+    lii.cbSize = sizeof(lii);
+    if (GetLastInputInfo(&lii)) {
+        return (uint64_t)((DWORD)GetTickCount() - lii.dwTime);
+    }
+    return 0;
+}
+
+void kvel_status_write(const uint8_t *json, size_t len) {
     if (!json || len == 0) return;
     char sp[MAX_PATH], tmp[MAX_PATH + 32];
     build_ipc_paths(sp, sizeof(sp), NULL, 0);
@@ -414,8 +425,8 @@ void vigil_status_write(const uint8_t *json, size_t len) {
     }
 }
 
-void vigil_status_clear(void) { cleanup_owned_ipc(); }
-int32_t vigil_get_pid(void) { return (int32_t)GetCurrentProcessId(); }
+void kvel_status_clear(void) { cleanup_owned_ipc(); }
+int32_t kvel_get_pid(void) { return (int32_t)GetCurrentProcessId(); }
 
 static HWND g_hwnd = NULL;
 static int g_win_w = 960;
@@ -483,7 +494,7 @@ static void set_fullscreen_win(int enable) {
     g_win_dirty = 1;
 }
 
-int32_t vigil_ipc_poll_cmd(void) {
+int32_t kvel_ipc_poll_cmd(void) {
     char cp[MAX_PATH];
     build_ipc_paths(NULL, 0, cp, sizeof(cp));
     FILE *f = fopen(cp, "rb");
@@ -491,7 +502,7 @@ int32_t vigil_ipc_poll_cmd(void) {
     int ch = fgetc(f);
     fclose(f);
     DeleteFileA(cp);
-    int code = (ch >= '1' && ch <= '6') ? (ch - '0') : 0;
+    int code = (ch >= '1' && ch <= '7') ? (ch - '0') : 0;
     if (code == 6 && g_hwnd) {
         ShowWindow(g_hwnd, SW_RESTORE);
         SetForegroundWindow(g_hwnd);
@@ -501,8 +512,8 @@ int32_t vigil_ipc_poll_cmd(void) {
     return code;
 }
 
-int32_t vigil_ipc_send_cmd(int32_t cmd_code) {
-    if (cmd_code < 1 || cmd_code > 6) return 0;
+int32_t kvel_ipc_send_cmd(int32_t cmd_code) {
+    if (cmd_code < 1 || cmd_code > 7) return 0;
     char sp[MAX_PATH], cp[MAX_PATH], tmp[MAX_PATH + 32];
     build_ipc_paths(sp, sizeof(sp), cp, sizeof(cp));
     int pid = read_status_pid(sp);
@@ -520,7 +531,7 @@ int32_t vigil_ipc_send_cmd(int32_t cmd_code) {
     return 0;
 }
 
-int32_t vigil_cli_print_status(int32_t waybar_json) {
+int32_t kvel_cli_print_status(int32_t waybar_json) {
     (void)waybar_json;
     char sp[MAX_PATH];
     build_ipc_paths(sp, sizeof(sp), NULL, 0);
@@ -543,7 +554,7 @@ int32_t vigil_cli_print_status(int32_t waybar_json) {
     return 1;
 }
 
-void vigil_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t blen) {
+void kvel_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t blen) {
     (void)title; (void)tlen; (void)body; (void)blen;
     MessageBeep(MB_OK);
 }
@@ -636,14 +647,14 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
-int32_t vigil_win_open(int32_t w, int32_t h) {
+int32_t kvel_win_open(int32_t w, int32_t h) {
     atexit(cleanup_owned_ipc);
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = hi;
-    wc.lpszClassName = L"VIGILWindowClass";
+    wc.lpszClassName = L"KVELWindowClass";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1));
@@ -674,7 +685,7 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
     g_win_visible = 1;
     g_win_dirty = 1;
     g_hwnd = CreateWindowExW(
-        0, L"VIGILWindowClass", L"VIGIL",
+        0, L"KVELWindowClass", L"KVEL",
         WS_OVERLAPPEDWINDOW | WS_VISIBLE,
         px, py, ow, oh,
         NULL, NULL, hi, NULL
@@ -685,23 +696,23 @@ int32_t vigil_win_open(int32_t w, int32_t h) {
     return 1;
 }
 
-void vigil_win_close(void) {
+void kvel_win_close(void) {
     if (g_hwnd) {
         DestroyWindow(g_hwnd);
         g_hwnd = NULL;
     }
 }
 
-void vigil_win_set_fullscreen(int32_t enable) { set_fullscreen_win(enable); }
-void vigil_win_toggle_fullscreen(void) { set_fullscreen_win(!g_fullscreen); }
-int32_t vigil_win_is_visible(void) { return (g_hwnd && !IsIconic(g_hwnd) && g_win_visible) ? 1 : 0; }
-int32_t vigil_win_take_expose(void) {
+void kvel_win_set_fullscreen(int32_t enable) { set_fullscreen_win(enable); }
+void kvel_win_toggle_fullscreen(void) { set_fullscreen_win(!g_fullscreen); }
+int32_t kvel_win_is_visible(void) { return (g_hwnd && !IsIconic(g_hwnd) && g_win_visible) ? 1 : 0; }
+int32_t kvel_win_take_expose(void) {
     int d = g_win_dirty;
     g_win_dirty = 0;
     return d ? 1 : 0;
 }
 
-uint32_t vigil_win_poll_event(void) {
+uint32_t kvel_win_poll_event(void) {
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -713,7 +724,7 @@ uint32_t vigil_win_poll_event(void) {
     return e;
 }
 
-void vigil_win_present(const uint32_t *pixels, size_t count) {
+void kvel_win_present(const uint32_t *pixels, size_t count) {
     if (!g_hwnd || !g_win_visible || count < (size_t)(SCENE_W * SCENE_H)) return;
     memcpy(g_last_frame, pixels, SCENE_W * SCENE_H * sizeof(uint32_t));
     g_has_frame = 1;
@@ -724,15 +735,15 @@ void vigil_win_present(const uint32_t *pixels, size_t count) {
     }
 }
 
-void vigil_sleep_ms(int32_t ms) {
+void kvel_sleep_ms(int32_t ms) {
     if (ms > 0) Sleep((DWORD)ms);
 }
 
-uint64_t vigil_now_ms(void) {
+uint64_t kvel_now_ms(void) {
     return (uint64_t)GetTickCount64();
 }
 
-uint64_t vigil_today_ymd(void) {
+uint64_t kvel_today_ymd(void) {
     SYSTEMTIME st;
     GetLocalTime(&st);
     return (uint64_t)st.wYear * 10000ULL + (uint64_t)st.wMonth * 100ULL + (uint64_t)st.wDay;

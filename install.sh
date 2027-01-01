@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="vigil"
+APP_NAME="kvel"
 BIN_DIR="$HOME/.local/bin"
 SHARE_DIR="$HOME/.local/share/$APP_NAME"
 APPS_DIR="$HOME/.local/share/applications"
 ICON_PNG_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 ICON_SVG_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
-GNOME_EXT_UUID="vigil@ilyemir.github.io"
+GNOME_EXT_UUID="kvel@ilyemir.github.io"
 GNOME_EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$GNOME_EXT_UUID"
 DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,9 +26,9 @@ for arg in "$@"; do
             cat <<EOF
 Usage: ./install.sh [--desktop | --no-desktop | --no-gnome-bar | --uninstall]
 
-Installs VIGIL (Blood) to ~/.local/bin, assets & Waybar snippet to
-~/.local/share/vigil, icons to ~/.local/share/icons/hicolor, app launcher to
-~/.local/share/applications/vigil.desktop, and the GNOME Shell top-bar
+Installs KVEL to ~/.local/bin, assets & Waybar/Hyprland snippets to
+~/.local/share/kvel, icons to ~/.local/share/icons/hicolor, app launcher to
+~/.local/share/applications/kvel.desktop, and the GNOME Shell top-bar
 extension ($GNOME_EXT_UUID) when GNOME Shell is detected.
 EOF
             exit 0
@@ -54,11 +54,10 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$ICON_SVG_DIR/$APP_NAME.svg"
     gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
     update-desktop-database "$APPS_DIR" 2>/dev/null || true
-    echo "Removed VIGIL from $HOME/.local, Desktop, and GNOME Shell extensions."
+    echo "Removed KVEL from $HOME/.local, Desktop, and GNOME Shell extensions."
     exit 0
 fi
 
-# Ensure binary exists (build with Blood if not prebuilt)
 BIN_SRC="$SCRIPT_DIR/$APP_NAME"
 if [ ! -f "$BIN_SRC" ]; then
     if command -v blood >/dev/null 2>&1; then
@@ -73,26 +72,26 @@ if [ ! -f "$BIN_SRC" ]; then
     fi
 fi
 
-# Verify assets exist
 if [ ! -d "$SCRIPT_DIR/assets/scenes" ] || [ ! -d "$SCRIPT_DIR/assets/audio" ]; then
     echo "Error: missing assets/scenes or assets/audio next to install.sh." >&2
     exit 1
 fi
 
-mkdir -p "$BIN_DIR" "$SHARE_DIR/assets/scenes" "$SHARE_DIR/assets/audio" "$SHARE_DIR/waybar" \
+mkdir -p "$BIN_DIR" "$SHARE_DIR/assets/scenes" "$SHARE_DIR/assets/audio" \
+         "$SHARE_DIR/waybar" "$SHARE_DIR/hyprland" \
          "$APPS_DIR" "$ICON_PNG_DIR" "$ICON_SVG_DIR"
 
-# 1. Binary
 install -m 755 "$BIN_SRC" "$BIN_DIR/$APP_NAME"
 
-# 2. Assets & Waybar module snippet
 cp -f "$SCRIPT_DIR/assets/scenes/"*.rgb "$SHARE_DIR/assets/scenes/"
 cp -f "$SCRIPT_DIR/assets/audio/"*.pcm "$SHARE_DIR/assets/audio/"
 if [ -d "$SCRIPT_DIR/extras/waybar" ]; then
     cp -f "$SCRIPT_DIR/extras/waybar/"* "$SHARE_DIR/waybar/"
 fi
+if [ -d "$SCRIPT_DIR/extras/hyprland" ]; then
+    cp -f "$SCRIPT_DIR/extras/hyprland/"* "$SHARE_DIR/hyprland/"
+fi
 
-# 3. Icons
 if [ -f "$SCRIPT_DIR/assets/logo.png" ]; then
     install -m 644 "$SCRIPT_DIR/assets/logo.png" "$ICON_PNG_DIR/$APP_NAME.png"
 fi
@@ -100,34 +99,30 @@ if [ -f "$SCRIPT_DIR/assets/logo.svg" ]; then
     install -m 644 "$SCRIPT_DIR/assets/logo.svg" "$ICON_SVG_DIR/$APP_NAME.svg"
 fi
 
-# 4. App launcher (.desktop)
 cat > "$APPS_DIR/$APP_NAME.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=VIGIL
+Name=KVEL
 Comment=Minimalist pixel-art study timer written in Blood
 Exec="$BIN_DIR/$APP_NAME"
 Icon=$APP_NAME
 Terminal=false
 Categories=Education;Utility;
-StartupWMClass=VIGIL
+StartupWMClass=KVEL
 EOF
 chmod 644 "$APPS_DIR/$APP_NAME.desktop"
 
 gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 update-desktop-database "$APPS_DIR" 2>/dev/null || true
 
-# 5. GNOME Shell Top-Bar Extension (event-driven, GNOME 45-51)
 EXT_SRC="$SCRIPT_DIR/extras/gnome-extension/$GNOME_EXT_UUID"
 GNOME_INSTALLED=0
 if [ "$GNOME_BAR" -eq 1 ] && [ -d "$EXT_SRC" ] && command -v gnome-shell >/dev/null 2>&1; then
     mkdir -p "$HOME/.local/share/gnome-shell/extensions"
-    PACK_OUT=""
     if command -v gnome-extensions >/dev/null 2>&1; then
         TMP_PACK="$(mktemp -d)"
         if gnome-extensions pack --force -o "$TMP_PACK" "$EXT_SRC" >/dev/null 2>&1; then
-            PACK_OUT="$TMP_PACK/$GNOME_EXT_UUID.shell-extension.zip"
-            if gnome-extensions install --force "$PACK_OUT" >/dev/null 2>&1; then
+            if gnome-extensions install --force "$TMP_PACK/$GNOME_EXT_UUID.shell-extension.zip" >/dev/null 2>&1; then
                 GNOME_INSTALLED=1
             fi
         fi
@@ -160,14 +155,13 @@ print("[" + ", ".join(repr(x) for x in cur) + "]")
     fi
 fi
 
-# 6. Optional Desktop shortcut prompt
 ADD_DESKTOP=0
 case "$DESKTOP_MODE" in
     yes) ADD_DESKTOP=1 ;;
     no)  ADD_DESKTOP=0 ;;
     ask)
         if [ -t 0 ]; then
-            read -r -p "Add a VIGIL shortcut to your Desktop? / Masaustune kisayol eklensin mi? [y/N]: " ans
+            read -r -p "Add a KVEL shortcut to your Desktop? / Masaustune kisayol eklensin mi? [y/N]: " ans
             case "$ans" in
                 y|Y|yes|YES|e|E|evet|EVET) ADD_DESKTOP=1 ;;
                 *) ADD_DESKTOP=0 ;;
@@ -183,13 +177,13 @@ if [ "$ADD_DESKTOP" -eq 1 ]; then
     cat > "$DESKTOP_DIR/$APP_NAME.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=VIGIL
+Name=KVEL
 Comment=Minimalist pixel-art study timer written in Blood
 Exec="$BIN_DIR/$APP_NAME"
 Icon=$ICON_PNG_DIR/$APP_NAME.png
 Terminal=false
 Categories=Education;Utility;
-StartupWMClass=VIGIL
+StartupWMClass=KVEL
 EOF
     chmod +x "$DESKTOP_DIR/$APP_NAME.desktop"
     gio set "$DESKTOP_DIR/$APP_NAME.desktop" metadata::trusted true 2>/dev/null || true
@@ -198,10 +192,11 @@ else
     echo "Skipped Desktop shortcut."
 fi
 
-echo "VIGIL installed:"
+echo "KVEL installed:"
 echo "  Binary : $BIN_DIR/$APP_NAME"
 echo "  Assets : $SHARE_DIR/assets"
 echo "  Waybar : $SHARE_DIR/waybar"
+echo "  Hypr   : $SHARE_DIR/hyprland"
 echo "  Icon   : $ICON_PNG_DIR/$APP_NAME.png"
 echo "  Menu   : $APPS_DIR/$APP_NAME.desktop"
 if [ "$GNOME_INSTALLED" -eq 1 ]; then

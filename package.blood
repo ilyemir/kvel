@@ -1,21 +1,21 @@
 Package {
-    name: "vigil"
-    version: "1.5.0"
-    entry: "vigil.main"
+    name: "kvel"
+    version: "2.0.0"
+    entry: "kvel.main"
     caps: [.Fs, .Env, .Stdio]
     test_caps: [.Fs, .Env, .Stdio]
     windows: Windows {
         icon: "assets/logo.ico"
-        product: "VIGIL"
+        product: "KVEL"
         description: "Minimalist pixel-art study timer"
         company: "ilyemir"
         copyright: "MIT License"
     }
     ffi: .Some { value: Ffi {
-        symbols: ["vigil_*"]
+        symbols: ["kvel_*"]
         linux: Link {
             c_sources: ["c/platform_linux.c"]
-            libs: ["X11", "pulse-simple", "pulse", "pthread", "m"]
+            libs: ["X11", "pulse-simple", "pulse", "pthread", "m", "dl"]
             ld_flags: ["-pthread"]
         }
         windows: Link {

@@ -1,15 +1,15 @@
 @echo off
 setlocal
-title VIGIL
+title KVEL
 
 set "APP_DIR=%~dp0"
-set "EXE_PATH=%APP_DIR%vigil.exe"
+set "EXE_PATH=%APP_DIR%kvel.exe"
 
 if not exist "%EXE_PATH%" (
     echo.
-    echo Could not find vigil.exe next to this launcher.
+    echo Could not find kvel.exe next to this launcher.
     echo Please make sure you extracted the whole zip folder first,
-    echo then double-click Launch-VIGIL.bat again.
+    echo then double-click Launch-KVEL.bat again.
     echo.
     pause
     exit /b 1
@@ -17,7 +17,7 @@ if not exist "%EXE_PATH%" (
 
 if not exist "%APP_DIR%assets\scenes" (
     echo.
-    echo The assets folder is missing next to vigil.exe.
+    echo The assets folder is missing next to kvel.exe.
     echo Please extract all files from the zip archive together.
     echo.
     pause

@@ -1,29 +1,27 @@
-# VIGIL Design Direction (`v1.4.0`)
+# KVEL Design Direction (`v2.0.0`)
 
 ## Identity & Mood
-VIGIL is a minimalist, zero-bloat native Linux study timer framed as a quiet `640x360` pixel-art sanctuary written in **Blood (`v0.0.28`)** with a small C11 X11/PulseAudio host (`~570 KB` stripped binary). Every session sits inside one of six calm, seamlessly looping `16.0s` worlds rendered on strict integer pixels with `32.0s` live rest intervals so focal events breathe calmly instead of competing for peripheral attention.
+KVEL is a minimalist, zero-bloat native desktop study timer framed as a quiet `640x360` integer-scaled pixel-art canvas written in **Blood (`v0.0.28`)** with thin C11 platform hosts (X11/PulseAudio on Linux, Win32/`winmm` on Windows). Seven calm `16.0s` worlds loop seamlessly (`32.0s` live macro cadence) with zero flavor-text subtitles in the HUD.
 
-## Anti-Slop Design Decisions
-- **Full-bleed canvas instead of dashboard boxes:** The pixel-art scene fills the viewport edge-to-edge. Controls live in a slim frosted top strip and razor-thin bottom bar that collapses into a tiny clock sliver during focus.
-- **Flat `ECO` fallback:** Battery-saver mode (`E`) replaces blur passes with sharp flat obsidian panels (`border: 1px` hairline) and integer-fast atmosphere tinting, dropping idle rendering to `1.0 FPS` (`0.0%` CPU when hidden).
-- **One deliberate accent per world:** Each world derives its accent directly from its focal light source (campfire ember, sakura coral, dusk amber, midnight gold, payphone cream, shiro brass). Neutral darks hold the chrome.
-- **Zero decorative clutter:** Zero emojis in UI copy, zero fake metrics, zero punitive gamification, zero glow borders.
-- **Crisp built-in `5x7` bitmap pixel font:** Exact integer alignment with `640x360` pixel art and full English/Turkish (`EN` / `TR`) labels.
+## Visual Rules
+- **Flat dark chrome:** Surfaces `#121014` and `#1B181F`, ink `#F2E9DC`, muted `#9A8F85`, crisp `1px` borders `#2E2933`. No purple-indigo gradients, no neon glow borders, no blur-heavy cards, no bounce/elastic hover effects.
+- **Bare world labels:** Top bar and switch toasts show only the bare world name.
+- **Crisp integer pixels:** Built-in `5x7` bitmap font aligned directly to the `640x360` pixel grid.
+- **Battery-first:** `ECO` mode (`E`) drops idle rendering to `1.0 FPS` (`4.0 FPS` interacting) and pauses completely when hidden.
 
 ## Worlds & Tokens
-| World | Slug | Accent | Deep Flow / Overflow | HUD Base | Light Sky |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Campfire | `campfire` | `#E85D3F` | `#F5B84C` | `#0E0C0C` | No |
-| Sakura | `sakura` | `#E88D88` | `#6F8BA0` | `#161B22` | Yes |
-| Dusk | `dusk` | `#F0A565` | `#E87DA0` | `#101424` | No |
-| Midnight | `midnight` | `#F0C886` | `#E06C62` | `#0B1018` | No |
-| Payphone | `payphone` | `#F0D89C` | `#58B8B0` | `#0A1013` | No |
-| Shiro | `shiro` | `#C9A66B` | `#7DB4B8` | `#0E1418` | No |
+| # | World | Slug | Accent | Alt / Break | HUD Base | Light Sky |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | Campfire | `campfire` | `#E85D3F` | `#F5B84C` | `#0E0C0C` | No |
+| 2 | Sakura | `sakura` | `#E88D88` | `#6F8BA0` | `#161B22` | Yes |
+| 3 | Dusk | `dusk` | `#F0A565` | `#E87DA0` | `#101424` | No |
+| 4 | Midnight | `midnight` | `#F0C886` | `#E06C62` | `#0B1018` | No |
+| 5 | Payphone | `payphone` | `#F0D89C` | `#58B8B0` | `#0A1013` | No |
+| 6 | Shiro | `shiro` | `#C9A66B` | `#7DB4B8` | `#0E1418` | No |
+| 7 | Alcove | `alcove` | `#E08A44` | `#8F99A8` | `#121014` | No |
 
 ## Audio Architecture
-- Four `44.1 kHz` CC0 / filtered PCM stems (`campfire`, `rain`, `wind`, `brown`) + `bell.pcm`.
-- `420ms` equal-power (`sin`/`cos`) stem crossfading synced directly to the `420ms` directional `8x8` Bayer wave dissolve.
-- Large macro-offset (`43%` of buffer length) stereo decorrelation for warm headphone space with zero comb-filtering.
-- Adaptive `60%` ambient ducking during breaks; phase-completion bell decoupled from ambient mute.
-- On-demand PulseAudio playback: closes/sleeps completely when silent (`0.0%` idle audio CPU).
-- Four low-passed (`~1.8 kHz`) tactile procedural micro-SFX (UI woody thock, start tack, pause/distraction thud, harmonic fifth task chime).
+- Four `44.1 kHz` stems (`campfire`, `rain`, `wind`, `brown`) + decoupled `bell.pcm`.
+- `420ms` equal-power (`sin`/`cos`) stem crossfading synced to the `8x8` Bayer wave dissolve.
+- `43%` macro-offset stereo decorrelation and `60%` adaptive audio ducking during breaks.
+- On-demand audio device sleep when silent.

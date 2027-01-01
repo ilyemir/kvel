@@ -1,0 +1,160 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld libx11-dev libpulse-dev dpkg-dev curl ca-certificates
+
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh -s -- --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Check, test, and build kvel
+        run: |
+          blood check
+          blood test
+          blood build -o kvel
+          ./kvel --smoke-test
+
+      - name: Determine release version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER="$(grep -E '^[[:space:]]*version:[[:space:]]*"' package.blood | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ver=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .deb package
+        run: |
+          chmod +x packaging/build-deb.sh
+          ./packaging/build-deb.sh
+          dpkg-deb --info "dist/kvel_${{ steps.meta.outputs.ver }}_amd64.deb"
+          dpkg-deb --contents "dist/kvel_${{ steps.meta.outputs.ver }}_amd64.deb"
+
+      - name: Package Linux tarball
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          STAGE="dist/kvel-${TAG}-linux-x86_64"
+          mkdir -p "$STAGE"
+          cp -r kvel install.sh assets extras README.md CHANGELOG.md CREDITS.md LICENSE "$STAGE/"
+          tar -C dist -czf "dist/kvel-${TAG}-linux-x86_64.tar.gz" "kvel-${TAG}-linux-x86_64"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvel-linux
+          path: |
+            dist/kvel_*_amd64.deb
+            dist/kvel-*-linux-x86_64.tar.gz
+
+      - name: Attach Linux assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.ver }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "KVEL $TAG" --generate-notes
+          gh release upload "$TAG" "dist/kvel_${VER}_amd64.deb" "dist/kvel-${TAG}-linux-x86_64.tar.gz" --clobber
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM (clang + lld-link)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            winget install --id LLVM.LLVM -e --silent --source winget --accept-source-agreements --accept-package-agreements
+          }
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install Blood toolchain
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:TEMP "install-blood.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $script -UseBasicParsing
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Version "0.0.28" -NoPathUpdate
+          $bloodBin = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin"
+          if (-not (Test-Path (Join-Path $bloodBin "blood.exe"))) {
+            throw "blood.exe not found at $bloodBin"
+          }
+          $bloodBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $bloodBin "blood.exe") --version
+
+      - name: Check, test, and build kvel.exe
+        shell: pwsh
+        run: |
+          blood check
+          blood test
+          blood build -o kvel.exe
+          .\kvel.exe --smoke-test
+
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF -replace '^refs/tags/', '' } else { "v2.0.0" }
+          $ver = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "ver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $dir = "dist/kvel-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "$dir/assets/scenes", "$dir/assets/audio" | Out-Null
+          Copy-Item kvel.exe, README.md, CHANGELOG.md, CREDITS.md, LICENSE, windows/Launch-KVEL.bat -Destination $dir
+          Copy-Item assets/scenes/*.rgb -Destination "$dir/assets/scenes"
+          Copy-Item assets/audio/*.pcm -Destination "$dir/assets/audio"
+          Copy-Item assets/logo.ico, assets/logo.png -Destination "$dir/assets"
+          Compress-Archive -Path $dir -DestinationPath "dist/kvel-$tag-windows-x86_64.zip" -Force
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.ver }}"
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" windows\kvel.iss
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvel-windows
+          path: dist/kvel-*-windows-*
+
+      - name: Attach Windows assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.ver }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "KVEL $tag" --generate-notes
+          gh release upload "$tag" "dist/kvel-$tag-windows-x86_64.zip" "dist/kvel-$ver-windows-setup.exe" --clobber

@@ -1,4 +1,4 @@
-namespace vigil
+namespace kvel
 
 pub const MAX_SUBJECTS: u64 = 8
 pub const MAX_DAY_HIST: u64 = 14
@@ -31,6 +31,7 @@ pub struct JournalData {
     pub mode: u64
     pub is_tr: bool
     pub eco_mode: bool
+    pub auto_dnd: bool
     pub volume_pct: u64
     pub muted: bool
     pub daily_goal_mins: u64
@@ -166,6 +167,7 @@ pub fn default_journal() -> JournalData {
         mode: 0,
         is_tr: false,
         eco_mode: false,
+        auto_dnd: false,
         volume_pct: 55,
         muted: true,
         daily_goal_mins: 180,
@@ -185,7 +187,6 @@ pub fn default_journal() -> JournalData {
     }
 }
 
-// Howard Hinnant days_from_civil (exact integer epoch day since 1970-01-01).
 pub fn ymd_to_epoch_day(ymd: u64) -> u64 {
     let y0 = (ymd / 10000).to_i64()
     let m = ((ymd / 100) % 100).to_i64()
@@ -434,8 +435,9 @@ pub fn serialize_journal(j: JournalData) -> str {
     let m: u64 = if j.muted { 1 } else { 0 }
     let tr: u64 = if j.is_tr { 1 } else { 0 }
     let eco: u64 = if j.eco_mode { 1 } else { 0 }
+    let dnd: u64 = if j.auto_dnd { 1 } else { 0 }
     let tut: u64 = if j.has_seen_tutorial { 1 } else { 0 }
-    let out = "world=${j.world}\nmode=${j.mode}\ntr=$tr\neco=$eco\nhas_seen_tutorial=$tut\nvol=${j.volume_pct}\nmuted=$m\ngoal=${j.daily_goal_mins}\nsubj=${j.subject_idx}\nfocus=${j.today_focus_secs}\ntotal=${j.total_focus_secs}\nsessions=${j.sessions_count}\ndistractions=${j.distractions}\nstreak=${j.streak_days}\nday=${j.last_day_ymd}\nstudy_day=${j.last_study_ymd}\n"
+    let out = "world=${j.world}\nmode=${j.mode}\ntr=$tr\neco=$eco\ndnd=$dnd\nhas_seen_tutorial=$tut\nvol=${j.volume_pct}\nmuted=$m\ngoal=${j.daily_goal_mins}\nsubj=${j.subject_idx}\nfocus=${j.today_focus_secs}\ntotal=${j.total_focus_secs}\nsessions=${j.sessions_count}\ndistractions=${j.distractions}\nstreak=${j.streak_days}\nday=${j.last_day_ymd}\nstudy_day=${j.last_study_ymd}\n"
     for i in 0..j.subjects.len() {
         let s = j.subjects[i]
         out.push("subj_def=${s.name}|${s.color}\n")
@@ -455,7 +457,7 @@ pub fn serialize_journal(j: JournalData) -> str {
     out
 }
 
-fn legacy_subject_name(idx: u64) -> str {
+fn default_subject_name_at(idx: u64) -> str {
     let i = idx % 5
     if i == 0 { "MATH" }
     else if i == 1 { "ALGO" }
@@ -481,6 +483,8 @@ pub fn parse_journal(text: str) -> JournalData {
             j.is_tr = (std.num.parse_u64(line.replace("tr=", "")) ?? 0) == 1
         } else if line.starts_with("eco=") {
             j.eco_mode = (std.num.parse_u64(line.replace("eco=", "")) ?? 0) == 1
+        } else if line.starts_with("dnd=") {
+            j.auto_dnd = (std.num.parse_u64(line.replace("dnd=", "")) ?? 0) == 1
         } else if line.starts_with("has_seen_tutorial=") {
             j.has_seen_tutorial = (std.num.parse_u64(line.replace("has_seen_tutorial=", "")) ?? 0) == 1
             has_tutorial_flag = true
@@ -562,7 +566,7 @@ pub fn parse_journal(text: str) -> JournalData {
                 let s_secs = std.num.parse_u64(parts[2]) ?? 0
                 let s_pur = std.num.parse_u64(parts[3]) ?? 100
                 j.history.push(SessionEntry {
-                    subj_name: legacy_subject_name(s_idx),
+                    subj_name: default_subject_name_at(s_idx),
                     subj_color: palette_color(s_idx),
                     mode: s_mode,
                     duration_secs: s_secs,
@@ -590,6 +594,566 @@ pub fn parse_journal(text: str) -> JournalData {
         j.day_hist.push(DayRecord { ymd: j.last_day_ymd, secs: j.today_focus_secs })
     }
     j
+}
+
+fn json_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 8)
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == 34 {
+            out.push_byte(92)
+            out.push_byte(34)
+        } else if ch == 92 {
+            out.push_byte(92)
+            out.push_byte(92)
+        } else if ch == 10 {
+            out.push_byte(92)
+            out.push_byte(110)
+        } else if ch == 13 {
+            out.push_byte(92)
+            out.push_byte(114)
+        } else if ch == 9 {
+            out.push_byte(92)
+            out.push_byte(116)
+        } else if ch >= 32 {
+            out.push_byte(ch)
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+fn csv_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch == 44 || ch == 34 || ch == 10 || ch == 13 {
+            out.push_byte(32)
+        } else if ch >= 32 && ch < 127 {
+            out.push_byte(ch)
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+fn hex_digit_val(ch: u8) -> u32 {
+    if ch >= 48 && ch <= 57 { (ch - 48).to_u32() }
+    else if ch >= 65 && ch <= 70 { (ch - 55).to_u32() }
+    else if ch >= 97 && ch <= 102 { (ch - 87).to_u32() }
+    else { 0 }
+}
+
+fn parse_hex_color(raw: str, fallback: u32) -> u32 {
+    let s = raw.trim()
+    let start: u64 = if s.starts_with("#") { 1 } else if s.starts_with("0x") || s.starts_with("0X") { 2 } else { 0 }
+    if s.len() < start + 6 {
+        return fallback
+    }
+    let v: u32 = 0
+    for i in 0..6u64 {
+        v = (v << 4) | hex_digit_val(s.byte(start + i))
+    }
+    v
+}
+
+pub fn export_journal_json(j: JournalData) -> str {
+    let lv = knight_level(j.total_focus_secs)
+    let tr_s = if j.is_tr { "true" } else { "false" }
+    let eco_s = if j.eco_mode { "true" } else { "false" }
+    let dnd_s = if j.auto_dnd { "true" } else { "false" }
+    let tut_s = if j.has_seen_tutorial { "true" } else { "false" }
+    let out = "{\n"
+    out.push("  \"format\": \"kvel-journal\",\n")
+    out.push("  \"version\": 2,\n")
+    out.push("  \"world\": ${j.world},\n")
+    out.push("  \"mode\": ${j.mode},\n")
+    out.push("  \"is_tr\": $tr_s,\n")
+    out.push("  \"eco_mode\": $eco_s,\n")
+    out.push("  \"auto_dnd\": $dnd_s,\n")
+    out.push("  \"has_seen_tutorial\": $tut_s,\n")
+    out.push("  \"volume_pct\": ${j.volume_pct},\n")
+    out.push("  \"daily_goal_mins\": ${j.daily_goal_mins},\n")
+    out.push("  \"subject_idx\": ${j.subject_idx},\n")
+    out.push("  \"today_focus_secs\": ${j.today_focus_secs},\n")
+    out.push("  \"total_focus_secs\": ${j.total_focus_secs},\n")
+    out.push("  \"knight_level\": $lv,\n")
+    out.push("  \"sessions_count\": ${j.sessions_count},\n")
+    out.push("  \"distractions\": ${j.distractions},\n")
+    out.push("  \"streak_days\": ${j.streak_days},\n")
+    out.push("  \"last_day_ymd\": ${j.last_day_ymd},\n")
+    out.push("  \"last_study_ymd\": ${j.last_study_ymd},\n")
+
+    out.push("  \"subjects\": [")
+    for i in 0..j.subjects.len() {
+        let s = j.subjects[i]
+        if i > 0 { out.push(",") }
+        out.push("\n    {\"name\": \"${json_escape(s.name)}\", \"color\": ${s.color}}")
+    }
+    if j.subjects.len() > 0 { out.push("\n  ") }
+    out.push("],\n")
+
+    out.push("  \"day_hist\": [")
+    for i in 0..j.day_hist.len() {
+        let d = j.day_hist[i]
+        if i > 0 { out.push(",") }
+        out.push("\n    {\"ymd\": ${d.ymd}, \"secs\": ${d.secs}}")
+    }
+    if j.day_hist.len() > 0 { out.push("\n  ") }
+    out.push("],\n")
+
+    out.push("  \"tasks\": [")
+    for i in 0..j.tasks.len() {
+        let t = j.tasks[i]
+        let dn = if t.done { "true" } else { "false" }
+        if i > 0 { out.push(",") }
+        out.push("\n    {\"title\": \"${json_escape(t.title)}\", \"done\": $dn}")
+    }
+    if j.tasks.len() > 0 { out.push("\n  ") }
+    out.push("],\n")
+
+    out.push("  \"sessions\": [")
+    for i in 0..j.history.len() {
+        let h = j.history[i]
+        if i > 0 { out.push(",") }
+        out.push("\n    {\"subj_name\": \"${json_escape(h.subj_name)}\", \"subj_color\": ${h.subj_color}, \"mode\": ${h.mode}, \"duration_secs\": ${h.duration_secs}, \"purity\": ${h.purity}}")
+    }
+    if j.history.len() > 0 { out.push("\n  ") }
+    out.push("]\n}\n")
+    out
+}
+
+pub fn export_journal_csv(j: JournalData) -> str {
+    let out = "record,field1,field2,field3,field4,field5\n"
+    let tr_i: u64 = if j.is_tr { 1 } else { 0 }
+    let eco_i: u64 = if j.eco_mode { 1 } else { 0 }
+    let dnd_i: u64 = if j.auto_dnd { 1 } else { 0 }
+    let tut_i: u64 = if j.has_seen_tutorial { 1 } else { 0 }
+    out.push("meta,world,${j.world},mode,${j.mode},$tr_i\n")
+    out.push("meta,eco,$eco_i,dnd,$dnd_i,$tut_i\n")
+    out.push("meta,prefs,${j.volume_pct},${j.daily_goal_mins},${j.subject_idx},0\n")
+    out.push("meta,stats,${j.today_focus_secs},${j.total_focus_secs},${j.sessions_count},${j.distractions}\n")
+    out.push("meta,streak,${j.streak_days},${j.last_day_ymd},${j.last_study_ymd},0\n")
+    for i in 0..j.subjects.len() {
+        let s = j.subjects[i]
+        out.push("subject,${csv_escape(s.name)},${s.color},,,\n")
+    }
+    for i in 0..j.day_hist.len() {
+        let d = j.day_hist[i]
+        out.push("day_hist,${d.ymd},${d.secs},,,\n")
+    }
+    for i in 0..j.tasks.len() {
+        let t = j.tasks[i]
+        let dn: u64 = if t.done { 1 } else { 0 }
+        out.push("task,$dn,${csv_escape(t.title)},,,\n")
+    }
+    for i in 0..j.history.len() {
+        let h = j.history[i]
+        out.push("session,${csv_escape(h.subj_name)},${h.subj_color},${h.mode},${h.duration_secs},${h.purity}\n")
+    }
+    out
+}
+
+fn parse_journal_json(text: str) -> Option<JournalData> {
+    let b = std.bytes.Bytes.with_capacity(text.len())
+    b.push_str(text)
+    let raw = std.bytes.Bytes.into_vec(move b)
+    let root = std.json.Cursor.new(raw.view_of())
+    let j = default_journal()
+
+    let opt_w = root.opt_u64("world") catch { _ => return .None }
+    match opt_w { .Some { value: v } => { j.world = v % WORLD_COUNT }, .None => () }
+
+    let opt_m = root.opt_u64("mode") catch { _ => .None }
+    match opt_m { .Some { value: v } => { j.mode = v % 4 }, .None => () }
+
+    let opt_tr = root.opt_bool("is_tr") catch { _ => .None }
+    match opt_tr { .Some { value: v } => { j.is_tr = v }, .None => () }
+    let opt_lang = root.opt_str("lang") catch { _ => .None }
+    match opt_lang {
+        .Some { value: l } => {
+            if l == "tr" || l == "TR" { j.is_tr = true }
+            else if l == "en" || l == "EN" { j.is_tr = false }
+        },
+        .None => (),
+    }
+
+    let opt_eco = root.opt_bool("eco_mode") catch { _ => .None }
+    match opt_eco { .Some { value: v } => { j.eco_mode = v }, .None => () }
+
+    let opt_dnd = root.opt_bool("auto_dnd") catch { _ => .None }
+    match opt_dnd { .Some { value: v } => { j.auto_dnd = v }, .None => () }
+
+    let opt_tut = root.opt_bool("has_seen_tutorial") catch { _ => .None }
+    let has_tut = false
+    match opt_tut {
+        .Some { value: v } => {
+            j.has_seen_tutorial = v
+            has_tut = true
+        },
+        .None => (),
+    }
+
+    let opt_vol = root.opt_u64("volume_pct") catch { _ => .None }
+    match opt_vol { .Some { value: v } => { j.volume_pct = if v > 100 { 100 } else { v } }, .None => () }
+
+    let opt_goal = root.opt_u64("daily_goal_mins") catch { _ => .None }
+    match opt_goal {
+        .Some { value: v } => { j.daily_goal_mins = if v < 30 { 30 } else if v > 720 { 720 } else { v } },
+        .None => (),
+    }
+
+    let opt_sidx = root.opt_u64("subject_idx") catch { _ => .None }
+    match opt_sidx { .Some { value: v } => { j.subject_idx = v }, .None => () }
+
+    let opt_today = root.opt_u64("today_focus_secs") catch { _ => .None }
+    match opt_today { .Some { value: v } => { j.today_focus_secs = v }, .None => () }
+
+    let has_total = false
+    let opt_total = root.opt_u64("total_focus_secs") catch { _ => .None }
+    match opt_total {
+        .Some { value: v } => {
+            j.total_focus_secs = v
+            has_total = true
+        },
+        .None => (),
+    }
+
+    let opt_sc = root.opt_u64("sessions_count") catch { _ => .None }
+    match opt_sc { .Some { value: v } => { j.sessions_count = v }, .None => () }
+
+    let opt_dis = root.opt_u64("distractions") catch { _ => .None }
+    match opt_dis { .Some { value: v } => { j.distractions = v }, .None => () }
+
+    let opt_st = root.opt_u64("streak_days") catch { _ => .None }
+    match opt_st { .Some { value: v } => { j.streak_days = v }, .None => () }
+
+    let opt_ld = root.opt_u64("last_day_ymd") catch { _ => .None }
+    match opt_ld { .Some { value: v } => { j.last_day_ymd = v }, .None => () }
+
+    let opt_lsd = root.opt_u64("last_study_ymd") catch { _ => .None }
+    match opt_lsd { .Some { value: v } => { j.last_study_ymd = v }, .None => () }
+
+    let custom_subjects = Vec.with_capacity<Subject>(MAX_SUBJECTS)
+    let opt_subjs = root.opt_field("subjects") catch { _ => .None }
+    match opt_subjs {
+        .Some { value: arr } => {
+            let cur = arr
+            let elem = cur.next_elem() catch { _ => .None }
+            while elem is .Some(item) {
+                if custom_subjects.len() < MAX_SUBJECTS {
+                    let sname = sanitize_subject_name(item.str_or("name", "") catch { _ => "" })
+                    if sname.len() > 0 {
+                        let fallback = palette_color(custom_subjects.len())
+                        let scol_opt = item.opt_u64("color") catch { _ => .None }
+                        let scol = match scol_opt {
+                            .Some { value: cv } => cv.to_u32(),
+                            .None => {
+                                let hex = item.str_or("color_hex", "") catch { _ => "" }
+                                parse_hex_color(hex, fallback)
+                            },
+                        }
+                        custom_subjects.push(Subject { name: sname, color: scol })
+                    }
+                }
+                elem = cur.next_elem() catch { _ => .None }
+            }
+        },
+        .None => (),
+    }
+    if custom_subjects.len() > 0 {
+        j.subjects = custom_subjects
+    }
+    if j.subject_idx >= j.subjects.len() {
+        j.subject_idx = 0
+    }
+
+    let opt_dh = root.opt_field("day_hist") catch { _ => .None }
+    match opt_dh {
+        .Some { value: arr } => {
+            let cur = arr
+            let elem = cur.next_elem() catch { _ => .None }
+            while elem is .Some(item) {
+                if j.day_hist.len() < MAX_DAY_HIST {
+                    let dy = item.u64_or("ymd", 0) catch { _ => 0 }
+                    let ds = item.u64_or("secs", 0) catch { _ => 0 }
+                    if dy > 0 {
+                        j.day_hist.push(DayRecord { ymd: dy, secs: ds })
+                    }
+                }
+                elem = cur.next_elem() catch { _ => .None }
+            }
+        },
+        .None => (),
+    }
+
+    let opt_tasks = root.opt_field("tasks") catch { _ => .None }
+    match opt_tasks {
+        .Some { value: arr } => {
+            let cur = arr
+            let elem = cur.next_elem() catch { _ => .None }
+            while elem is .Some(item) {
+                if j.tasks.len() < 14 {
+                    let tt = sanitize_title(item.str_or("title", "") catch { _ => "" })
+                    if tt.len() > 0 {
+                        let dn = item.bool_or("done", false) catch { _ => false }
+                        j.tasks.push(StudyTask { title: tt, done: dn })
+                    }
+                }
+                elem = cur.next_elem() catch { _ => .None }
+            }
+        },
+        .None => (),
+    }
+
+    let summed_secs: u64 = 0
+    let seen_sessions: u64 = 0
+    let opt_sess = root.opt_field("sessions") catch { _ => .None }
+    match opt_sess {
+        .Some { value: arr } => {
+            let cur = arr
+            let elem = cur.next_elem() catch { _ => .None }
+            while elem is .Some(item) {
+                let dur = item.u64_or("duration_secs", 0) catch { _ => 0 }
+                summed_secs += dur
+                seen_sessions += 1
+                if j.history.len() < 30 {
+                    let sn_raw = item.str_or("subj_name", "") catch { _ => "" }
+                    let sn_fb = if sn_raw.len() > 0 { sn_raw } else { item.str_or("subject_name", "STUDY") catch { _ => "STUDY" } }
+                    let sname = sanitize_subject_name(sn_fb)
+                    let scol = (item.u64_or("subj_color", 0xE08A3C) catch { _ => 0xE08A3C }).to_u32()
+                    let smode = (item.u64_or("mode", 0) catch { _ => 0 }) % 4
+                    let spur_opt = item.opt_u64("purity") catch { _ => .None }
+                    let spur = match spur_opt {
+                        .Some { value: pv } => pv,
+                        .None => item.u64_or("purity_percent", 100) catch { _ => 100 },
+                    }
+                    j.history.push(SessionEntry {
+                        subj_name: if sname.len() > 0 { sname } else { "STUDY" },
+                        subj_color: scol,
+                        mode: smode,
+                        duration_secs: dur,
+                        purity: if spur > 100 { 100 } else { spur },
+                    })
+                }
+                elem = cur.next_elem() catch { _ => .None }
+            }
+        },
+        .None => (),
+    }
+    if !has_total && summed_secs > 0 {
+        j.total_focus_secs = summed_secs
+    }
+    if j.sessions_count == 0 && seen_sessions > 0 {
+        j.sessions_count = seen_sessions
+    }
+    if !has_tut && (j.sessions_count > 0 || j.total_focus_secs > 0) {
+        j.has_seen_tutorial = true
+    }
+    .Some { value: j }
+}
+
+fn parse_journal_csv(text: str) -> Option<JournalData> {
+    let lines = text.lines()
+    if lines.len() == 0 {
+        return .None
+    }
+    let j = default_journal()
+    let custom_subjects = Vec.with_capacity<Subject>(MAX_SUBJECTS)
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.len() > 0 && !line.starts_with("record,") {
+            let parts = line.split(",")
+            if parts.len() >= 2 {
+                let kind = parts[0]
+                if kind == "meta" && parts.len() >= 6 {
+                    let grp = parts[1]
+                    if grp == "world" {
+                        j.world = (std.num.parse_u64(parts[2]) ?? 0) % WORLD_COUNT
+                        j.mode = (std.num.parse_u64(parts[4]) ?? 0) % 4
+                        j.is_tr = (std.num.parse_u64(parts[5]) ?? 0) == 1
+                    } else if grp == "eco" {
+                        j.eco_mode = (std.num.parse_u64(parts[2]) ?? 0) == 1
+                        j.auto_dnd = (std.num.parse_u64(parts[4]) ?? 0) == 1
+                        j.has_seen_tutorial = (std.num.parse_u64(parts[5]) ?? 0) == 1
+                    } else if grp == "prefs" {
+                        let v = std.num.parse_u64(parts[2]) ?? 55
+                        j.volume_pct = if v > 100 { 100 } else { v }
+                        let g = std.num.parse_u64(parts[3]) ?? 180
+                        j.daily_goal_mins = if g < 30 { 30 } else if g > 720 { 720 } else { g }
+                        j.subject_idx = std.num.parse_u64(parts[4]) ?? 0
+                    } else if grp == "stats" {
+                        j.today_focus_secs = std.num.parse_u64(parts[2]) ?? 0
+                        j.total_focus_secs = std.num.parse_u64(parts[3]) ?? 0
+                        j.sessions_count = std.num.parse_u64(parts[4]) ?? 0
+                        j.distractions = std.num.parse_u64(parts[5]) ?? 0
+                    } else if grp == "streak" {
+                        j.streak_days = std.num.parse_u64(parts[2]) ?? 0
+                        j.last_day_ymd = std.num.parse_u64(parts[3]) ?? 0
+                        j.last_study_ymd = std.num.parse_u64(parts[4]) ?? 0
+                    }
+                } else if kind == "subject" && parts.len() >= 3 && custom_subjects.len() < MAX_SUBJECTS {
+                    let sname = sanitize_subject_name(parts[1])
+                    if sname.len() > 0 {
+                        let scol = (std.num.parse_u64(parts[2]) ?? palette_color(custom_subjects.len()).to_u64()).to_u32()
+                        custom_subjects.push(Subject { name: sname, color: scol })
+                    }
+                } else if kind == "day_hist" && parts.len() >= 3 && j.day_hist.len() < MAX_DAY_HIST {
+                    let dy = std.num.parse_u64(parts[1]) ?? 0
+                    let ds = std.num.parse_u64(parts[2]) ?? 0
+                    if dy > 0 {
+                        j.day_hist.push(DayRecord { ymd: dy, secs: ds })
+                    }
+                } else if kind == "task" && parts.len() >= 3 && j.tasks.len() < 14 {
+                    let dn = (std.num.parse_u64(parts[1]) ?? 0) == 1
+                    let tt = sanitize_title(parts[2])
+                    if tt.len() > 0 {
+                        j.tasks.push(StudyTask { title: tt, done: dn })
+                    }
+                } else if kind == "session" && parts.len() >= 6 && j.history.len() < 30 {
+                    let sn = sanitize_subject_name(parts[1])
+                    let sc = (std.num.parse_u64(parts[2]) ?? 0xE08A3C).to_u32()
+                    let sm = (std.num.parse_u64(parts[3]) ?? 0) % 4
+                    let sd = std.num.parse_u64(parts[4]) ?? 0
+                    let sp = std.num.parse_u64(parts[5]) ?? 100
+                    j.history.push(SessionEntry {
+                        subj_name: if sn.len() > 0 { sn } else { "STUDY" },
+                        subj_color: sc,
+                        mode: sm,
+                        duration_secs: sd,
+                        purity: if sp > 100 { 100 } else { sp },
+                    })
+                }
+            }
+        }
+    }
+    if custom_subjects.len() > 0 {
+        j.subjects = custom_subjects
+    }
+    if j.subject_idx >= j.subjects.len() {
+        j.subject_idx = 0
+    }
+    .Some { value: j }
+}
+
+pub fn import_journal_text(raw: str) -> Option<JournalData> {
+    let s = raw.trim()
+    if s.len() == 0 {
+        return .None
+    }
+    if s.starts_with("{") {
+        parse_journal_json(s)
+    } else if s.starts_with("record,") {
+        parse_journal_csv(s)
+    } else if s.contains("world=") || s.contains("total=") || s.contains("sessions=") {
+        .Some { value: parse_journal(s) }
+    } else {
+        .None
+    }
+}
+
+pub fn prefs_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.len() > 0 {
+        let cfg_base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+        let dir = "$cfg_base/kvel"
+        std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        return "$dir/journal.ini"
+    }
+    let appdata = std.sys.Env.var("APPDATA") ?? ""
+    if appdata.len() > 0 {
+        let dir = "$appdata/kvel"
+        std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        return "$dir/journal.ini"
+    }
+    let prof = std.sys.Env.var("USERPROFILE") ?? "."
+    "$prof/.kvel_journal.ini"
+}
+
+pub fn migrate_legacy_paths_in(cfg_base: str, share_base: str, win_appdata: str) needs { std.sys.Fs } {
+    let dst_dir = if cfg_base.len() > 0 { "$cfg_base/kvel" }
+        else if win_appdata.len() > 0 { "$win_appdata/kvel" }
+        else { "" }
+    let dst_ini = if dst_dir.len() > 0 { "$dst_dir/journal.ini" } else { "" }
+
+    if dst_ini.len() > 0 {
+        let dst_exists = std.sys.Fs.exists(dst_ini) catch { _ => false }
+        if !dst_exists {
+            let candidates = Vec.with_capacity<str>(5)
+            if cfg_base.len() > 0 {
+                candidates.push("$cfg_base/vigil/journal.ini")
+                candidates.push("$cfg_base/vigil/vigil_blood.ini")
+                candidates.push("$cfg_base/vigil_blood.ini")
+            }
+            if share_base.len() > 0 {
+                candidates.push("$share_base/vigil/vigil_blood.ini")
+            }
+            if win_appdata.len() > 0 {
+                candidates.push("$win_appdata/vigil/vigil_blood.ini")
+            }
+            let migrated = false
+            for i in 0..candidates.len() {
+                if !migrated {
+                    let cand = candidates[i]
+                    let ok = std.sys.Fs.exists(cand) catch { _ => false }
+                    if ok {
+                        let txt = std.sys.Fs.read_text(cand) catch { _ => "" }
+                        if txt.len() > 0 {
+                            let j = parse_journal(txt)
+                            std.sys.Fs.make_dir_all(dst_dir) catch { _ => () }
+                            save_journal(dst_ini, j)
+                            migrated = true
+                        }
+                    }
+                }
+            }
+            if !migrated && share_base.len() > 0 {
+                let legacy_json = "$share_base/vigil/journal.json"
+                let ok_json = std.sys.Fs.exists(legacy_json) catch { _ => false }
+                if ok_json {
+                    let txt = std.sys.Fs.read_text(legacy_json) catch { _ => "" }
+                    match parse_journal_json(txt) {
+                        .Some { value: j } => {
+                            std.sys.Fs.make_dir_all(dst_dir) catch { _ => () }
+                            save_journal(dst_ini, j)
+                        },
+                        .None => (),
+                    }
+                }
+            }
+        }
+    }
+
+    if share_base.len() > 0 {
+        let old_share = "$share_base/vigil"
+        let new_share = "$share_base/kvel"
+        let old_exists = std.sys.Fs.exists(old_share) catch { _ => false }
+        let new_exists = std.sys.Fs.exists(new_share) catch { _ => false }
+        if old_exists && !new_exists {
+            std.sys.Fs.make_dir_all(new_share) catch { _ => () }
+            let entries = std.sys.Fs.list(old_share) catch { _ => Vec.new<std.sys.DirEntry>() }
+            for i in 0..entries.len() {
+                let e = entries[i]
+                if e.kind == .File {
+                    let _ = std.sys.Fs.copy_file("$old_share/${e.name}", "$new_share/${e.name}") catch { _ => 0 }
+                }
+            }
+        }
+    }
+}
+
+pub fn migrate_legacy_data() needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let cfg_base = if home.len() > 0 {
+        std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    } else {
+        ""
+    }
+    let share_base = if home.len() > 0 {
+        std.sys.Env.var("XDG_DATA_HOME") ?? "$home/.local/share"
+    } else {
+        ""
+    }
+    let win_appdata = std.sys.Env.var("APPDATA") ?? ""
+    migrate_legacy_paths_in(cfg_base, share_base, win_appdata)
 }
 
 pub fn load_journal(path: str) -> JournalData needs { std.sys.Fs } {

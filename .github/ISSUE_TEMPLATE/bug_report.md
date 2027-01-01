@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug or visual defect in VIGIL
+about: Report a bug or visual defect in KVEL
 title: "[Bug]: "
 labels: bug
 ---
@@ -9,7 +9,7 @@ labels: bug
 A clear description of the bug.
 
 ## Steps to Reproduce
-1. Launch VIGIL with `...`
+1. Launch KVEL with `...`
 2. Switch to world / tab `...`
 3. Observe `...`
 
@@ -17,9 +17,9 @@ A clear description of the bug.
 What you expected to happen.
 
 ## Environment
-- OS (Linux distro / Windows version / macOS version):
-- VIGIL version or commit:
-- Mode (GUI / Zen / Braille TUI / CLI):
+- OS (Linux distro / Windows version):
+- KVEL version or commit:
+- Mode (GUI / Zen / CLI):
 - Language (`EN` / `TR`):
 
 ## Screenshots or Logs
