@@ -605,3 +605,158 @@ pub fn text_width(text: str, scale: i64) -> i64 {
     }
     text.len().to_i64() * 6 * scale - scale
 }
+
+pub fn ui_scale_for_vp(ww: i64, wh: i64) -> i64 {
+    let sw = ww / 440
+    let sh = wh / 340
+    let s = if sw < sh { sw } else { sh }
+    let s1 = if s < 1 { 1 } else { s }
+    let s2 = if (ww + s1 - 1) / s1 > 4095 { (ww + 4094) / 4095 } else { s1 }
+    if (wh + s2 - 1) / s2 > 4095 { (wh + 4094) / 4095 } else { s2 }
+}
+
+pub fn hud_viewport_w(ww: i64, wh: i64) -> i64 {
+    let s = ui_scale_for_vp(ww, wh)
+    let cw = (ww + s - 1) / s
+    if cw < 320 { 320 } else { cw }
+}
+
+pub fn hud_viewport_h(ww: i64, wh: i64) -> i64 {
+    let s = ui_scale_for_vp(ww, wh)
+    let ch = (wh + s - 1) / s
+    if ch < 220 { 220 } else { ch }
+}
+
+pub fn blend_argb_px(mut buf: Vec<u32>, vw: i64, vh: i64, x: i64, y: i64, col: u32, alpha: f64) {
+    if x < 0 || y < 0 || x >= vw || y >= vh {
+        return
+    }
+    let sa = clamp_f64(alpha, 0.0, 1.0)
+    if sa <= 0.002 {
+        return
+    }
+    let idx = y.to_u64() * vw.to_u64() + x.to_u64()
+    let dst = buf[idx]
+    let da = ((dst >> 24) & 0xFF).to_f64() / 255.0
+    if da <= 0.002 || sa >= 0.998 {
+        let a_byte = clamp_i64((sa * 255.0 + 0.5).to_i64(), 0, 255).to_u32()
+        buf[idx] = (a_byte << 24) | (col & 0x00FFFFFF)
+        return
+    }
+    let out_a = sa + da * (1.0 - sa)
+    let inv_out = 1.0 / out_a
+    let w_src = sa
+    let w_dst = da * (1.0 - sa)
+    let r = clamp_i64(((ch_r(col).to_f64() * w_src + ch_r(dst).to_f64() * w_dst) * inv_out + 0.5).to_i64(), 0, 255).to_u32()
+    let g = clamp_i64(((ch_g(col).to_f64() * w_src + ch_g(dst).to_f64() * w_dst) * inv_out + 0.5).to_i64(), 0, 255).to_u32()
+    let b = clamp_i64(((ch_b(col).to_f64() * w_src + ch_b(dst).to_f64() * w_dst) * inv_out + 0.5).to_i64(), 0, 255).to_u32()
+    let a_byte = clamp_i64((out_a * 255.0 + 0.5).to_i64(), 0, 255).to_u32()
+    buf[idx] = (a_byte << 24) | rgb(r, g, b)
+}
+
+pub fn fill_rect_hud(mut buf: Vec<u32>, vw: i64, vh: i64, x: i64, y: i64, w: i64, h: i64, col: u32, alpha: f64) {
+    if w <= 0 || h <= 0 || alpha <= 0.002 {
+        return
+    }
+    let x0 = clamp_i64(x, 0, vw)
+    let y0 = clamp_i64(y, 0, vh)
+    let x1 = clamp_i64(x + w, 0, vw)
+    let y1 = clamp_i64(y + h, 0, vh)
+    for py in y0..y1 {
+        for px in x0..x1 {
+            blend_argb_px(mut buf, vw, vh, px, py, col, alpha)
+        }
+    }
+}
+
+pub fn draw_border_hud(mut buf: Vec<u32>, vw: i64, vh: i64, x: i64, y: i64, w: i64, h: i64, col: u32, alpha: f64) {
+    if w <= 0 || h <= 0 || alpha <= 0.002 {
+        return
+    }
+    for dx in 0..w {
+        blend_argb_px(mut buf, vw, vh, x + dx, y, col, alpha)
+        if h > 1 {
+            blend_argb_px(mut buf, vw, vh, x + dx, y + h - 1, col, alpha)
+        }
+    }
+    for dy in 1..h - 1 {
+        blend_argb_px(mut buf, vw, vh, x, y + dy, col, alpha)
+        if w > 1 {
+            blend_argb_px(mut buf, vw, vh, x + w - 1, y + dy, col, alpha)
+        }
+    }
+}
+
+pub fn draw_text_hud(mut buf: Vec<u32>, vw: i64, vh: i64, x: i64, y: i64, text: str, scale: i64, col: u32, alpha: f64, shadow: bool) {
+    let n = text.len()
+    let step = 6 * scale
+    for i in 0..n {
+        let ch = text.byte(i)
+        if ch != 32 {
+            let bx = x + i.to_i64() * step
+            for row in 0..7i64 {
+                let bits = glyph_5x7_row(ch, row)
+                if bits != 0 {
+                    for c in 0..5i64 {
+                        let shift = (4 - c).to_u32()
+                        if ((bits >> shift) & 1) == 1 {
+                            let px = bx + c * scale
+                            let py = y + row * scale
+                            if shadow {
+                                fill_rect_hud(mut buf, vw, vh, px + 1, py + 1, scale, scale, 0x050608, alpha * 0.78)
+                            }
+                            fill_rect_hud(mut buf, vw, vh, px, py, scale, scale, col, alpha)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn composite_scene_and_hud(scene: Vec<u32>, hud: Vec<u32>, hud_w: i64, hud_h: i64, ww: i64, wh: i64) -> Vec<u32> {
+    let out = Vec.filled<u32>((ww * wh).to_u64(), 0)
+    let sx_f = ww.to_f64() / SCENE_W.to_f64()
+    let sy_f = wh.to_f64() / SCENE_H.to_f64()
+    let scale = if sx_f > sy_f { sx_f } else { sy_f }
+    let ox = (ww.to_f64() - SCENE_W.to_f64() * scale) * 0.5
+    let oy = (wh.to_f64() - SCENE_H.to_f64() * scale) * 0.62
+    let s = ui_scale_for_vp(ww, wh)
+    let wwu = ww.to_u64()
+    let hwu = hud_w.to_u64()
+    for y in 0..wh {
+        let sy = clamp_i64(((y.to_f64() - oy) / scale).to_i64(), 0, SCENE_H.to_i64() - 1).to_u64()
+        let hy = y / s
+        let row_out = y.to_u64() * wwu
+        let row_src = sy * SCENE_W
+        let has_hud_row = hy >= 0 && hy < hud_h
+        let row_hud = if has_hud_row { hy.to_u64() * hwu } else { 0 }
+        for x in 0..ww {
+            let sx = clamp_i64(((x.to_f64() - ox) / scale).to_i64(), 0, SCENE_W.to_i64() - 1).to_u64()
+            let dp = scene[row_src + sx]
+            if has_hud_row {
+                let hx = x / s
+                if hx >= 0 && hx < hud_w {
+                    let hp = hud[row_hud + hx.to_u64()]
+                    let a = (hp >> 24) & 0xFF
+                    if a == 255 {
+                        out[row_out + x.to_u64()] = hp & 0x00FFFFFF
+                    } else if a > 0 {
+                        let ia = 255 - a
+                        let r = (((hp >> 16) & 0xFF) * a + ((dp >> 16) & 0xFF) * ia) >> 8
+                        let g = (((hp >> 8) & 0xFF) * a + ((dp >> 8) & 0xFF) * ia) >> 8
+                        let b = ((hp & 0xFF) * a + (dp & 0xFF) * ia) >> 8
+                        out[row_out + x.to_u64()] = (r << 16) | (g << 8) | b
+                    } else {
+                        out[row_out + x.to_u64()] = dp
+                    }
+                } else {
+                    out[row_out + x.to_u64()] = dp
+                }
+            } else {
+                out[row_out + x.to_u64()] = dp
+            }
+        }
+    }
+    out
+}

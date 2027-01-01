@@ -12,9 +12,11 @@ extern service Platform {
     fn kvel_win_set_fullscreen(enable: i32) = "kvel_win_set_fullscreen"
     fn kvel_win_toggle_fullscreen() = "kvel_win_toggle_fullscreen"
     fn kvel_win_is_visible() -> i32 = "kvel_win_is_visible"
+    fn kvel_win_width() -> i32 = "kvel_win_width"
+    fn kvel_win_height() -> i32 = "kvel_win_height"
     fn kvel_win_take_expose() -> i32 = "kvel_win_take_expose"
     fn kvel_win_poll_event() -> u32 = "kvel_win_poll_event"
-    fn kvel_win_present(pixels: [u32]) = "kvel_win_present"
+    fn kvel_win_present(scene_px: [u32], hud_px: [u32], hud_w: i32, hud_h: i32) = "kvel_win_present"
     fn kvel_status_write(json: [u8]) = "kvel_status_write"
     fn kvel_status_clear() = "kvel_status_clear"
     fn kvel_get_pid() -> i32 = "kvel_get_pid"
@@ -108,8 +110,8 @@ fn to_lower_ascii(code: u32) -> u32 {
     if code >= 65 && code <= 90 { code + 32 } else { code }
 }
 
-fn write_rgb_file(path: str, buf: Vec<u32>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let total_px = SCENE_W * SCENE_H
+fn write_rgb_file_sized(path: str, buf: Vec<u32>, w: u64, h: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let total_px = w * h
     let bytes = std.bytes.Bytes.with_capacity(total_px * 3)
     for p in 0..total_px {
         let c = buf[p]
@@ -118,6 +120,10 @@ fn write_rgb_file(path: str, buf: Vec<u32>) needs { std.sys.Fs } fails { std.sys
         bytes.push_byte((c & 0xFF).to_u8())
     }
     std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move bytes))?
+}
+
+fn write_rgb_file(path: str, buf: Vec<u32>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_rgb_file_sized(path, buf, SCENE_W, SCENE_H)?
 }
 
 fn export_gif_raw_frames() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -260,16 +266,43 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     write_rgb_file("/tmp/kvel_previews/journal.rgb", dst)?
 
     let b6 = load_scene_rgb(world_scene_path(6))
-    render_world_frame_ex(6, b6, mut dst, 4.0, 4, false, 200)
+    let b6_break = load_scene_rgb(scene_asset_path("alcove_break"))
+    render_world_frame_alt(6, b6, b6_break, mut dst, 4.0, 4, false, 200)
     apply_focus_atmosphere_ex(mut dst, 0.85, 4, false, false)
     draw_hud(mut dst, 6, t_idle, j, 55, false, false, 1.0, false, 0, false, "", false, "", 0.0, 0.48, 0.14, 0.26, false, "", 1.0, -1, -1, today, true, false, 0, false, 0)
     write_rgb_file("/tmp/kvel_previews/alcove_break.rgb", dst)?
+
+    let t50 = new_timer()
+    t50.mode = 2
+    t50.phase = 1
+    t50.running = false
+    t50.elapsed_ms = 23 * 60 * 1000 + 18 * 1000
+    let scene_a = Vec.filled<u32>(total_px, 0)
+    render_world_frame_alt(6, b6, b6_break, mut scene_a, 4.0, 1, false, 200)
+    apply_focus_atmosphere_ex(mut scene_a, 1.0, 1, false, false)
+
+    let sizes: [(i64, i64, bool, str); 5] = [
+        (960, 1080, false, "/tmp/kvel_previews/alcove_960x1080.rgb"),
+        (960, 1080, true, "/tmp/kvel_previews/alcove_journal_960x1080.rgb"),
+        (1280, 720, false, "/tmp/kvel_previews/alcove_1280x720.rgb"),
+        (1920, 1200, false, "/tmp/kvel_previews/alcove_1920x1200.rgb"),
+        (2560, 1080, false, "/tmp/kvel_previews/alcove_2560x1080.rgb"),
+    ]
+    for si in 0..5 {
+        let (pw, ph, open_j, out_p) = sizes[si]
+        let pvw = hud_viewport_w(pw, ph)
+        let pvh = hud_viewport_h(pw, ph)
+        let phud = Vec.filled<u32>((pvw * pvh).to_u64(), 0)
+        draw_hud_vp(mut phud, pvw, pvh, 6, t50, j, 55, false, false, 1.0, open_j, 0, false, "", false, "", 0.0, 0.48, 0.14, 0.26, false, "", 0.0, -1, -1, today, true, false, 0, false, 0)
+        let comp = composite_scene_and_hud(scene_a, phud, pvw, pvh, pw, ph)
+        write_rgb_file_sized(out_p, comp, pw.to_u64(), ph.to_u64())?
+    }
 
     std.sys.Stdio.write_out("exported kvel HUD previews\n")?
 }
 
 fn print_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("KVEL v2.0.0 - Minimalist pixel-art study timer (Blood)\n\n")?
+    std.sys.Stdio.write_out("KVEL v2.0.1 - Minimalist pixel-art study timer (Blood)\n\n")?
     std.sys.Stdio.write_out("Usage: kvel [OPTIONS]\n\n")?
     std.sys.Stdio.write_out("Launch Options:\n")?
     std.sys.Stdio.write_out("  --world <1-7|slug>        Select world (campfire, sakura, dusk, midnight, payphone, shiro, alcove)\n")?
@@ -428,7 +461,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             print_help()?
             return 0
         } else if a == "-v" || a == "--version" {
-            std.sys.Stdio.write_out("kvel 2.0.0\n")?
+            std.sys.Stdio.write_out("kvel 2.0.1\n")?
             return 0
         } else if a == "--waybar" {
             let _ = Platform.kvel_cli_print_status(1)
@@ -580,6 +613,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let s4 = load_scene_rgb(world_scene_path(4))
     let s5 = load_scene_rgb(world_scene_path(5))
     let s6 = load_scene_rgb(world_scene_path(6))
+    let s6_break = load_scene_rgb(scene_asset_path("alcove_break"))
 
     let _ = Platform.kvel_audio_init()
     push_mixer_audio(mix_c, mix_r, mix_w, mix_b, vol_pct, muted, timer.phase == 2)
@@ -598,6 +632,13 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
     let buf_world = Vec.filled<u32>(total_px, 0)
     let buf_cur = Vec.filled<u32>(total_px, 0)
     let buf_prev = Vec.filled<u32>(total_px, 0)
+    let cur_ww: i64 = Platform.kvel_win_width().to_i64()
+    let cur_wh: i64 = Platform.kvel_win_height().to_i64()
+    if cur_ww <= 0 { cur_ww = 1280 }
+    if cur_wh <= 0 { cur_wh = 720 }
+    let cur_vw: i64 = hud_viewport_w(cur_ww, cur_wh)
+    let cur_vh: i64 = hud_viewport_h(cur_ww, cur_wh)
+    let buf_hud = Vec.filled<u32>((cur_vw * cur_vh).to_u64(), 0)
     let cached_w: u64 = 99
     let cached_step: i64 = -1
     let cached_mood: u64 = 99
@@ -931,7 +972,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 } else if hud_hidden && !tutorial_open && !afk_prompt_open {
                     hud_hidden = false
                 } else {
-                    let act = hit_test_hud(mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
+                    let act = hit_test_hud_vp(cur_vw, cur_vh, mouse_x, mouse_y, timer, journal, vol_pct, muted, is_tr, cur_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
                     if afk_prompt_open {
                         if act == ACT_AFK_DISCARD {
                             timer_discard_idle(mut timer, afk_pending_ms)
@@ -1292,6 +1333,22 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
         }
         let cache_key_step: i64 = if eco { live_hero_tick } else { cur_step }
 
+        let new_ww = Platform.kvel_win_width().to_i64()
+        let new_wh = Platform.kvel_win_height().to_i64()
+        let resize_dirty = false
+        if new_ww > 0 && new_wh > 0 && (new_ww != cur_ww || new_wh != cur_wh) {
+            cur_ww = new_ww
+            cur_wh = new_wh
+            let nvw = hud_viewport_w(cur_ww, cur_wh)
+            let nvh = hud_viewport_h(cur_ww, cur_wh)
+            if nvw != cur_vw || nvh != cur_vh {
+                cur_vw = nvw
+                cur_vh = nvh
+                buf_hud = Vec.filled<u32>((cur_vw * cur_vh).to_u64(), 0)
+            }
+            resize_dirty = true
+        }
+
         let world_dirty = world_idx != cached_w || cache_key_step != cached_step || mood != cached_mood
         if world_dirty {
             let base_cur = if world_idx == 0 { s0 }
@@ -1301,7 +1358,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 else if world_idx == 4 { s4 }
                 else if world_idx == 5 { s5 }
                 else { s6 }
-            render_world_frame_ex(world_idx, base_cur, mut buf_world, t_secs, mood, true, steps)
+            render_world_frame_alt(world_idx, base_cur, s6_break, mut buf_world, t_secs, mood, true, steps)
             cached_w = world_idx
             cached_step = cache_key_step
             cached_mood = mood
@@ -1309,7 +1366,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
 
         let expose_dirty = Platform.kvel_win_take_expose() == 1
         let sec_dirty = disp_sec != last_disp_sec || (mood == 3 && pulse_on != last_pulse_on)
-        let dirty = world_dirty || dissolve_active || lit_animating || toast_animating || chrome_animating || sec_dirty || had_input || expose_dirty
+        let dirty = world_dirty || dissolve_active || lit_animating || toast_animating || chrome_animating || sec_dirty || had_input || expose_dirty || resize_dirty
 
         if dirty {
             for p in 0..total_px {
@@ -1323,7 +1380,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                     else if prev_world == 4 { s4 }
                     else if prev_world == 5 { s5 }
                     else { s6 }
-                render_world_frame_ex(prev_world, base_prev, mut buf_prev, t_secs, mood, true, steps)
+                render_world_frame_alt(prev_world, base_prev, s6_break, mut buf_prev, t_secs, mood, true, steps)
                 for y in 0..SCENE_H.to_i64() {
                     let row = y.to_u64() * SCENE_W
                     for x in 0..SCENE_W.to_i64() {
@@ -1339,8 +1396,14 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             let cur_info = world_info(world_idx)
             apply_focus_atmosphere_ex(mut buf_cur, eased_lit, mood, cur_info.light_sky, eco)
 
-            draw_hud(
-                mut buf_cur,
+            let hud_len = (cur_vw * cur_vh).to_u64()
+            for hi in 0..hud_len {
+                buf_hud[hi] = 0
+            }
+            draw_hud_vp(
+                mut buf_hud,
+                cur_vw,
+                cur_vh,
                 world_idx,
                 timer,
                 journal,
@@ -1370,7 +1433,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
                 afk_prompt_open,
                 afk_pending_ms,
             )
-            Platform.kvel_win_present(buf_cur.view_of())
+            Platform.kvel_win_present(buf_cur.view_of(), buf_hud.view_of(), cur_vw.to_i32(), cur_vh.to_i32())
             last_disp_sec = disp_sec
             last_pulse_on = pulse_on
         }
@@ -1627,4 +1690,54 @@ test "all 7 worlds loop pixel-identically at LOOP_SECS and Alcove reacts to stat
         }
     }
     assert break_diff
+}
+
+test "responsive HUD layout stays strictly in-bounds across narrow tiled, 16:9, 16:10, and ultrawide viewports" {
+    let t = new_timer()
+    t.mode = 2
+    let j = default_journal()
+    let _ = journal_add_subject(mut j, "BLM2067")
+    let _ = journal_add_task(mut j, "Sample task")
+
+    let vps: [(i64, i64); 5] = [
+        (480, 540),
+        (380, 260),
+        (640, 360),
+        (640, 400),
+        (854, 360),
+    ]
+    for vi in 0..5 {
+        let (vw, vh) = vps[vi]
+        let br = hud_bar_rect_vp(vw, vh, t, 1.0, false)
+        assert br.x >= 0 && br.y >= 0 && br.x + br.w <= vw && br.y + br.h <= vh
+
+        let b_norm = build_hud_boxes_vp(vw, vh, t, j, 55, false, false, 1.0, false, 0, false, false, false, 0, false)
+        assert b_norm.len() == 20
+        for i in 0..b_norm.len() {
+            let b = b_norm[i]
+            assert b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh
+            assert hit_test_hud_vp(vw, vh, b.x + b.w / 2, b.y + b.h / 2, t, j, 55, false, false, 1.0, false, 0, false, false, false, 0, false) == b.action
+        }
+
+        for tab in 0..3u64 {
+            let bj = build_hud_boxes_vp(vw, vh, t, j, 55, false, false, 1.0, true, tab, false, false, false, 0, false)
+            for i in 0..bj.len() {
+                let b = bj[i]
+                assert b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh
+                assert hit_test_hud_vp(vw, vh, b.x + b.w / 2, b.y + b.h / 2, t, j, 55, false, false, 1.0, true, tab, false, false, false, 0, false) == b.action
+            }
+        }
+
+        let b_tut = build_hud_boxes_vp(vw, vh, t, j, 55, false, false, 1.0, false, 0, false, false, true, 1, false)
+        for i in 0..b_tut.len() {
+            let b = b_tut[i]
+            assert b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh
+        }
+
+        let b_afk = build_hud_boxes_vp(vw, vh, t, j, 55, false, false, 1.0, false, 0, false, false, false, 0, true)
+        for i in 0..b_afk.len() {
+            let b = b_afk[i]
+            assert b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh
+        }
+    }
 }

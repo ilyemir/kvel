@@ -925,7 +925,7 @@ static void push_ev(uint32_t ev) {
 
 static void set_fullscreen_x11(int enable) {
     int want = enable ? 1 : 0;
-    if (!g_dpy || !g_win || g_fullscreen == want) return;
+    if (!g_dpy || !g_win) return;
     g_fullscreen = want;
     Atom wm_state = XInternAtom(g_dpy, "_NET_WM_STATE", False);
     Atom wm_fs = XInternAtom(g_dpy, "_NET_WM_STATE_FULLSCREEN", False);
@@ -935,7 +935,7 @@ static void set_fullscreen_x11(int enable) {
     xev.xclient.window = g_win;
     xev.xclient.message_type = wm_state;
     xev.xclient.format = 32;
-    xev.xclient.data.l[0] = g_fullscreen ? 1 : 0;
+    xev.xclient.data.l[0] = want ? 1 : 0;
     xev.xclient.data.l[1] = (long)wm_fs;
     xev.xclient.data.l[2] = 0;
     XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False, SubstructureNotifyMask | SubstructureRedirectMask, &xev);
@@ -944,7 +944,32 @@ static void set_fullscreen_x11(int enable) {
 }
 
 static void toggle_fullscreen_x11(void) {
-    set_fullscreen_x11(!g_fullscreen);
+    if (!g_dpy || !g_win) return;
+    g_fullscreen = !g_fullscreen;
+    Atom wm_state = XInternAtom(g_dpy, "_NET_WM_STATE", False);
+    Atom wm_fs = XInternAtom(g_dpy, "_NET_WM_STATE_FULLSCREEN", False);
+    XEvent xev;
+    memset(&xev, 0, sizeof(xev));
+    xev.type = ClientMessage;
+    xev.xclient.window = g_win;
+    xev.xclient.message_type = wm_state;
+    xev.xclient.format = 32;
+    xev.xclient.data.l[0] = 2;
+    xev.xclient.data.l[1] = (long)wm_fs;
+    xev.xclient.data.l[2] = 0;
+    XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False, SubstructureNotifyMask | SubstructureRedirectMask, &xev);
+    XFlush(g_dpy);
+    g_win_dirty = 1;
+}
+
+static inline int ui_scale_for(int ww, int wh) {
+    int sw = ww / 440;
+    int sh = wh / 340;
+    int s = sw < sh ? sw : sh;
+    if (s < 1) s = 1;
+    if ((ww + s - 1) / s > 4095) s = (ww + 4094) / 4095;
+    if ((wh + s - 1) / s > 4095) s = (wh + 4094) / 4095;
+    return s;
 }
 
 int32_t kvel_win_open(int32_t w, int32_t h) {
@@ -963,8 +988,8 @@ int32_t kvel_win_open(int32_t w, int32_t h) {
     }
     if (target_w < w) target_w = w;
     if (target_h < h) target_h = h;
-    if (target_w < SCENE_W) target_w = SCENE_W;
-    if (target_h < SCENE_H) target_h = SCENE_H;
+    if (target_w < 380) target_w = 380;
+    if (target_h < 260) target_h = 260;
     int pos_x = scr_w > target_w ? (scr_w - target_w) / 2 : 0;
     int pos_y = scr_h > target_h ? (scr_h - target_h) / 2 : 0;
 
@@ -1009,8 +1034,8 @@ int32_t kvel_win_open(int32_t w, int32_t h) {
         hints->y = pos_y;
         hints->width = target_w;
         hints->height = target_h;
-        hints->min_width = SCENE_W;
-        hints->min_height = SCENE_H;
+        hints->min_width = 380;
+        hints->min_height = 260;
         XSetWMNormalHints(g_dpy, g_win, hints);
         XFree(hints);
     }
@@ -1065,22 +1090,26 @@ int32_t kvel_win_take_expose(void) {
     return d ? 1 : 0;
 }
 
-static inline void map_to_scene(int mx, int my, int *sx, int *sy) {
-    float scale_x = (float)g_win_w / (float)SCENE_W;
-    float scale_y = (float)g_win_h / (float)SCENE_H;
-    float scale = scale_x > scale_y ? scale_x : scale_y;
-    float draw_w = (float)SCENE_W * scale;
-    float draw_h = (float)SCENE_H * scale;
-    float ox = ((float)g_win_w - draw_w) * 0.5f;
-    float oy = ((float)g_win_h - draw_h) * 0.5f;
-    int x = (int)(((float)mx - ox) / scale);
-    int y = (int)(((float)my - oy) / scale);
+int32_t kvel_win_width(void) {
+    return (int32_t)g_win_w;
+}
+
+int32_t kvel_win_height(void) {
+    return (int32_t)g_win_h;
+}
+
+static inline void map_to_hud(int mx, int my, int *hx, int *hy) {
+    int s = ui_scale_for(g_win_w, g_win_h);
+    int vw = (g_win_w + s - 1) / s;
+    int vh = (g_win_h + s - 1) / s;
+    int x = mx / s;
+    int y = my / s;
     if (x < 0) x = 0;
-    if (x >= SCENE_W) x = SCENE_W - 1;
+    if (x >= vw) x = vw - 1;
     if (y < 0) y = 0;
-    if (y >= SCENE_H) y = SCENE_H - 1;
-    *sx = x;
-    *sy = y;
+    if (y >= vh) y = vh - 1;
+    *hx = x;
+    *hy = y;
 }
 
 uint32_t kvel_win_poll_event(void) {
@@ -1137,14 +1166,14 @@ uint32_t kvel_win_poll_event(void) {
                 push_ev((2u << 24) | (uint32_t)(unsigned char)kbuf[0]);
             }
         } else if (ev.type == MotionNotify) {
-            int sx = 0, sy = 0;
-            map_to_scene(ev.xmotion.x, ev.xmotion.y, &sx, &sy);
-            push_ev((3u << 24) | ((uint32_t)sx << 12) | (uint32_t)sy);
+            int hx = 0, hy = 0;
+            map_to_hud(ev.xmotion.x, ev.xmotion.y, &hx, &hy);
+            push_ev((3u << 24) | ((uint32_t)hx << 12) | (uint32_t)hy);
         } else if (ev.type == ButtonPress) {
             if (ev.xbutton.button == Button1) {
-                int sx = 0, sy = 0;
-                map_to_scene(ev.xbutton.x, ev.xbutton.y, &sx, &sy);
-                push_ev((4u << 24) | ((uint32_t)sx << 12) | (uint32_t)sy);
+                int hx = 0, hy = 0;
+                map_to_hud(ev.xbutton.x, ev.xbutton.y, &hx, &hy);
+                push_ev((4u << 24) | ((uint32_t)hx << 12) | (uint32_t)hy);
             } else if (ev.xbutton.button == Button4) {
                 push_ev((2u << 24) | (uint32_t)'+');
             } else if (ev.xbutton.button == Button5) {
@@ -1158,8 +1187,15 @@ uint32_t kvel_win_poll_event(void) {
     return e;
 }
 
-void kvel_win_present(const uint32_t *pixels, size_t count) {
-    if (!g_dpy || !g_win || !g_win_visible || count < (size_t)(SCENE_W * SCENE_H)) return;
+void kvel_win_present(
+    const uint32_t *scene_px,
+    size_t scene_count,
+    const uint32_t *hud_px,
+    size_t hud_count,
+    int32_t hud_w,
+    int32_t hud_h
+) {
+    if (!g_dpy || !g_win || !g_win_visible || scene_count < (size_t)(SCENE_W * SCENE_H)) return;
     int ww = g_win_w;
     int wh = g_win_h;
     if (ww <= 0 || wh <= 0) return;
@@ -1196,7 +1232,7 @@ void kvel_win_present(const uint32_t *pixels, size_t count) {
     float sy_f = (float)wh / (float)SCENE_H;
     float scale = sx_f > sy_f ? sx_f : sy_f;
     float ox = ((float)ww - (float)SCENE_W * scale) * 0.5f;
-    float oy = ((float)wh - (float)SCENE_H * scale) * 0.5f;
+    float oy = ((float)wh - (float)SCENE_H * scale) * 0.62f;
 
     int x_lut[8192];
     int lim_w = ww < 8192 ? ww : 8192;
@@ -1218,9 +1254,46 @@ void kvel_win_present(const uint32_t *pixels, size_t count) {
             continue;
         }
         prev_sy = sy;
-        const uint32_t *src_row = pixels + sy * SCENE_W;
+        const uint32_t *src_row = scene_px + sy * SCENE_W;
         for (int x = 0; x < lim_w; x++) {
             dst_row[x] = src_row[x_lut[x]];
+        }
+    }
+
+    int s = ui_scale_for(ww, wh);
+    if (hud_px && hud_w > 0 && hud_h > 0 && hud_count >= (size_t)hud_w * (size_t)hud_h) {
+        int lim_hw = hud_w;
+        if (lim_hw * s > lim_w) lim_hw = (lim_w + s - 1) / s;
+        for (int y = 0; y < wh; y++) {
+            int hy = y / s;
+            if (hy >= hud_h) break;
+            const uint32_t *hrow = hud_px + (size_t)hy * (size_t)hud_w;
+            uint32_t *drow = g_scaled + (size_t)y * (size_t)ww;
+            for (int hx = 0; hx < lim_hw; hx++) {
+                uint32_t hp = hrow[hx];
+                if (!hp) continue;
+                uint32_t a = hp >> 24;
+                if (a == 0) continue;
+                int x0 = hx * s;
+                int x1 = x0 + s;
+                if (x1 > lim_w) x1 = lim_w;
+                if (a == 255) {
+                    uint32_t col = hp & 0x00FFFFFFu;
+                    for (int x = x0; x < x1; x++) drow[x] = col;
+                } else {
+                    uint32_t ia = 255u - a;
+                    uint32_t sr = ((hp >> 16) & 0xFFu) * a;
+                    uint32_t sg = ((hp >> 8) & 0xFFu) * a;
+                    uint32_t sb = (hp & 0xFFu) * a;
+                    for (int x = x0; x < x1; x++) {
+                        uint32_t dp = drow[x];
+                        uint32_t r = (sr + ((dp >> 16) & 0xFFu) * ia) >> 8;
+                        uint32_t g = (sg + ((dp >> 8) & 0xFFu) * ia) >> 8;
+                        uint32_t b = (sb + (dp & 0xFFu) * ia) >> 8;
+                        drow[x] = (r << 16) | (g << 8) | b;
+                    }
+                }
+            }
         }
     }
 

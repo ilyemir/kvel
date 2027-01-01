@@ -147,31 +147,35 @@ pub fn parse_world_arg(raw: str) -> Option<u64> {
     .None
 }
 
-pub fn world_scene_path(idx: u64) -> str needs { std.sys.Env, std.sys.Fs } {
-    let w = world_info(idx)
-    let rel = "assets/scenes/${w.slug}.rgb"
+pub fn scene_asset_path(slug: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let rel = "assets/scenes/$slug.rgb"
     let rel_ok = std.sys.Fs.exists(rel) catch { _ => false }
     if rel_ok {
         return rel
     }
     let local_app = std.sys.Env.var("LOCALAPPDATA") ?? ""
     if local_app.len() > 0 {
-        let win_path = "$local_app/KVEL/assets/scenes/${w.slug}.rgb"
+        let win_path = "$local_app/KVEL/assets/scenes/$slug.rgb"
         let win_ok = std.sys.Fs.exists(win_path) catch { _ => false }
         if win_ok {
             return win_path
         }
     }
     let home = std.sys.Env.var("HOME") ?? "."
-    let user_path = "$home/.local/share/kvel/assets/scenes/${w.slug}.rgb"
+    let user_path = "$home/.local/share/kvel/assets/scenes/$slug.rgb"
     let user_ok = std.sys.Fs.exists(user_path) catch { _ => false }
     if user_ok {
         return user_path
     }
-    let sys_path = "/usr/share/kvel/assets/scenes/${w.slug}.rgb"
+    let sys_path = "/usr/share/kvel/assets/scenes/$slug.rgb"
     let sys_ok = std.sys.Fs.exists(sys_path) catch { _ => false }
     if sys_ok {
         return sys_path
     }
     user_path
+}
+
+pub fn world_scene_path(idx: u64) -> str needs { std.sys.Env, std.sys.Fs } {
+    let w = world_info(idx)
+    scene_asset_path(w.slug)
 }

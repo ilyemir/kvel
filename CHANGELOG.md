@@ -2,6 +2,13 @@
 
 All notable changes to KVEL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [2.0.1] - 2027-01-01
+
+### Fixed
+- **World 7 (`Alcove` / `Pervaz`) Pixel-Art Sprites:** Replaced hand-coded ASCII cat rows in `scenes.blood` with palette-quantized, grid-aligned pixel-art cat sprites baked into `assets/scenes/alcove.{png,rgb}` and `assets/scenes/alcove_break.{png,rgb}`. Smoothed the brass gooseneck lamp arm curve, softened contact shadows, centered the lamp, both cats, and crescent moon inside the `960x1080` safe zone, and occluded exterior rain streaks and glass beads behind the lamp shade, moon, and both cats.
+- **Responsive Window Resize & Aspect-Ratio Compositor:** Split presentation in `c/platform_linux.c` and `c/platform_win.c` into a cover-scaled `640x360` scene layer (`0.62` vertical focal anchor on short/ultrawide windows) and a separate transparent ARGB HUD layer scaled at exact integer pixel scale (`ui_scale_for`). Added dynamic `(vw, vh)` viewport layout in `canvas.blood` and `hud.blood` (centered 2-row top bar below `560px`, anchored bottom bar, drawer-relative Journal bounds with dynamic row caps, centered modals), lowered minimum window size to `380x260` for narrow tiling, and switched X11 fullscreen toggle to `_NET_WM_STATE_TOGGLE` (`2`).
+- **Media & Tests:** Regenerated `assets/screenshots/world-alcove.gif`, `assets/screenshots/kvel-reel.gif`, and `assets/screenshots/hud-*.png`. Added multi-viewport hitbox bounds test covering `(480, 540)`, `(380, 260)`, `(640, 360)`, `(640, 400)`, and `(854, 360)`.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added

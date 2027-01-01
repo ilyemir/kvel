@@ -4,11 +4,11 @@
 
 ## Key Facts
 - Repository: https://github.com/ilyemir/kvel
-- Version: `2.0.0`
+- Version: `2.0.1`
 - Author: Ramazan Emir Alkan (https://github.com/ilyemir)
 - Language: Blood (v0.0.28) + C11 (X11/PulseAudio on Linux, Win32/`winmm` on Windows)
 - License: MIT
-- Packaging: Debian/Ubuntu `.deb` (`kvel_2.0.0_amd64.deb`), Linux `.tar.gz`, Windows Inno Setup `.exe` and portable `.zip`
+- Packaging: Debian/Ubuntu `.deb` (`kvel_2.0.1_amd64.deb`), Linux `.tar.gz`, Windows Inno Setup `.exe` and portable `.zip`
 
 ## Features
 - Seven `640x360` pixel-art worlds with seamless `16.0s` loops (`32.0s` live cadence): Campfire, Sakura, Dusk, Midnight, Payphone, Shiro, Alcove

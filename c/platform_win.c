@@ -435,8 +435,21 @@ static int g_fullscreen = 0;
 static int g_win_visible = 1;
 static int g_win_dirty = 1;
 static WINDOWPLACEMENT g_prev_wp = { sizeof(WINDOWPLACEMENT) };
-static uint32_t g_last_frame[SCENE_W * SCENE_H];
+static uint32_t *g_scaled = NULL;
+static size_t g_scaled_cap = 0;
+static int g_scaled_w = 0;
+static int g_scaled_h = 0;
 static int g_has_frame = 0;
+
+static inline int ui_scale_for(int ww, int wh) {
+    int sw = ww / 440;
+    int sh = wh / 340;
+    int s = sw < sh ? sw : sh;
+    if (s < 1) s = 1;
+    if ((ww + s - 1) / s > 4095) s = (ww + 4094) / 4095;
+    if ((wh + s - 1) / s > 4095) s = (wh + 4094) / 4095;
+    return s;
+}
 
 #define EV_CAP 64
 static uint32_t g_evq[EV_CAP];
@@ -451,22 +464,21 @@ static void push_ev(uint32_t ev) {
     }
 }
 
-static void map_to_scene(int mx, int my, int *sx, int *sy) {
-    float scale_x = (float)g_win_w / (float)SCENE_W;
-    float scale_y = (float)g_win_h / (float)SCENE_H;
-    float scale = scale_x > scale_y ? scale_x : scale_y;
-    float draw_w = (float)SCENE_W * scale;
-    float draw_h = (float)SCENE_H * scale;
-    float ox = ((float)g_win_w - draw_w) * 0.5f;
-    float oy = ((float)g_win_h - draw_h) * 0.5f;
-    int x = (int)(((float)mx - ox) / scale);
-    int y = (int)(((float)my - oy) / scale);
+int32_t kvel_win_width(void) { return (int32_t)g_win_w; }
+int32_t kvel_win_height(void) { return (int32_t)g_win_h; }
+
+static void map_to_hud(int mx, int my, int *hx, int *hy) {
+    int s = ui_scale_for(g_win_w, g_win_h);
+    int vw = (g_win_w + s - 1) / s;
+    int vh = (g_win_h + s - 1) / s;
+    int x = mx / s;
+    int y = my / s;
     if (x < 0) x = 0;
-    if (x >= SCENE_W) x = SCENE_W - 1;
+    if (x >= vw) x = vw - 1;
     if (y < 0) y = 0;
-    if (y >= SCENE_H) y = SCENE_H - 1;
-    *sx = x;
-    *sy = y;
+    if (y >= vh) y = vh - 1;
+    *hx = x;
+    *hy = y;
 }
 
 static void set_fullscreen_win(int enable) {
@@ -560,27 +572,19 @@ void kvel_notify(const uint8_t *title, size_t tlen, const uint8_t *body, size_t 
 }
 
 static void blit_dib(HDC hdc) {
-    if (!g_has_frame || g_win_w <= 0 || g_win_h <= 0) return;
+    if (!g_has_frame || !g_scaled || g_scaled_w <= 0 || g_scaled_h <= 0 || g_win_w <= 0 || g_win_h <= 0) return;
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof(bmi));
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = SCENE_W;
-    bmi.bmiHeader.biHeight = -SCENE_H;
+    bmi.bmiHeader.biWidth = g_scaled_w;
+    bmi.bmiHeader.biHeight = -g_scaled_h;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
 
-    float sx = (float)g_win_w / (float)SCENE_W;
-    float sy = (float)g_win_h / (float)SCENE_H;
-    float scale = sx > sy ? sx : sy;
-    int dw = (int)((float)SCENE_W * scale);
-    int dh = (int)((float)SCENE_H * scale);
-    int ox = (g_win_w - dw) / 2;
-    int oy = (g_win_h - dh) / 2;
-
     SetStretchBltMode(hdc, COLORONCOLOR);
-    StretchDIBits(hdc, ox, oy, dw, dh, 0, 0, SCENE_W, SCENE_H,
-        g_last_frame, &bmi, DIB_RGB_COLORS, SRCCOPY);
+    StretchDIBits(hdc, 0, 0, g_win_w, g_win_h, 0, 0, g_scaled_w, g_scaled_h,
+        g_scaled, &bmi, DIB_RGB_COLORS, SRCCOPY);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -606,8 +610,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_GETMINMAXINFO: {
             MINMAXINFO *mm = (MINMAXINFO *)lp;
-            mm->ptMinTrackSize.x = SCENE_W;
-            mm->ptMinTrackSize.y = SCENE_H;
+            mm->ptMinTrackSize.x = 380;
+            mm->ptMinTrackSize.y = 260;
             return 0;
         }
         case WM_KEYDOWN:
@@ -626,15 +630,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_MOUSEMOVE: {
-            int sx = 0, sy = 0;
-            map_to_scene((short)LOWORD(lp), (short)HIWORD(lp), &sx, &sy);
-            push_ev((3u << 24) | ((uint32_t)sx << 12) | (uint32_t)sy);
+            int hx = 0, hy = 0;
+            map_to_hud((short)LOWORD(lp), (short)HIWORD(lp), &hx, &hy);
+            push_ev((3u << 24) | ((uint32_t)hx << 12) | (uint32_t)hy);
             return 0;
         }
         case WM_LBUTTONDOWN: {
-            int sx = 0, sy = 0;
-            map_to_scene((short)LOWORD(lp), (short)HIWORD(lp), &sx, &sy);
-            push_ev((4u << 24) | ((uint32_t)sx << 12) | (uint32_t)sy);
+            int hx = 0, hy = 0;
+            map_to_hud((short)LOWORD(lp), (short)HIWORD(lp), &hx, &hy);
+            push_ev((4u << 24) | ((uint32_t)hx << 12) | (uint32_t)hy);
             return 0;
         }
         case WM_MOUSEWHEEL: {
@@ -670,8 +674,8 @@ int32_t kvel_win_open(int32_t w, int32_t h) {
     }
     if (tw < w) tw = w;
     if (th < h) th = h;
-    if (tw < SCENE_W) tw = SCENE_W;
-    if (th < SCENE_H) th = SCENE_H;
+    if (tw < 380) tw = 380;
+    if (th < 260) th = 260;
 
     RECT rc = { 0, 0, tw, th };
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
@@ -697,6 +701,12 @@ int32_t kvel_win_open(int32_t w, int32_t h) {
 }
 
 void kvel_win_close(void) {
+    free(g_scaled);
+    g_scaled = NULL;
+    g_scaled_cap = 0;
+    g_scaled_w = 0;
+    g_scaled_h = 0;
+    g_has_frame = 0;
     if (g_hwnd) {
         DestroyWindow(g_hwnd);
         g_hwnd = NULL;
@@ -724,9 +734,98 @@ uint32_t kvel_win_poll_event(void) {
     return e;
 }
 
-void kvel_win_present(const uint32_t *pixels, size_t count) {
-    if (!g_hwnd || !g_win_visible || count < (size_t)(SCENE_W * SCENE_H)) return;
-    memcpy(g_last_frame, pixels, SCENE_W * SCENE_H * sizeof(uint32_t));
+void kvel_win_present(
+    const uint32_t *scene_px,
+    size_t scene_count,
+    const uint32_t *hud_px,
+    size_t hud_count,
+    int32_t hud_w,
+    int32_t hud_h
+) {
+    if (!g_hwnd || !g_win_visible || scene_count < (size_t)(SCENE_W * SCENE_H)) return;
+    int ww = g_win_w;
+    int wh = g_win_h;
+    if (ww <= 0 || wh <= 0) return;
+
+    size_t need = (size_t)ww * (size_t)wh;
+    if (need > g_scaled_cap) {
+        free(g_scaled);
+        g_scaled = (uint32_t *)malloc(need * sizeof(uint32_t));
+        g_scaled_cap = g_scaled ? need : 0;
+    }
+    if (!g_scaled) return;
+    g_scaled_w = ww;
+    g_scaled_h = wh;
+
+    float sx_f = (float)ww / (float)SCENE_W;
+    float sy_f = (float)wh / (float)SCENE_H;
+    float scale = sx_f > sy_f ? sx_f : sy_f;
+    float ox = ((float)ww - (float)SCENE_W * scale) * 0.5f;
+    float oy = ((float)wh - (float)SCENE_H * scale) * 0.62f;
+
+    int x_lut[8192];
+    int lim_w = ww < 8192 ? ww : 8192;
+    for (int x = 0; x < lim_w; x++) {
+        int sx = (int)(((float)x - ox) / scale);
+        if (sx < 0) sx = 0;
+        if (sx >= SCENE_W) sx = SCENE_W - 1;
+        x_lut[x] = sx;
+    }
+
+    int prev_sy = -1;
+    for (int y = 0; y < wh; y++) {
+        int sy = (int)(((float)y - oy) / scale);
+        if (sy < 0) sy = 0;
+        if (sy >= SCENE_H) sy = SCENE_H - 1;
+        uint32_t *dst_row = g_scaled + (size_t)y * (size_t)ww;
+        if (sy == prev_sy && y > 0) {
+            memcpy(dst_row, dst_row - ww, (size_t)lim_w * sizeof(uint32_t));
+            continue;
+        }
+        prev_sy = sy;
+        const uint32_t *src_row = scene_px + sy * SCENE_W;
+        for (int x = 0; x < lim_w; x++) {
+            dst_row[x] = src_row[x_lut[x]];
+        }
+    }
+
+    int s = ui_scale_for(ww, wh);
+    if (hud_px && hud_w > 0 && hud_h > 0 && hud_count >= (size_t)hud_w * (size_t)hud_h) {
+        int lim_hw = hud_w;
+        if (lim_hw * s > lim_w) lim_hw = (lim_w + s - 1) / s;
+        for (int y = 0; y < wh; y++) {
+            int hy = y / s;
+            if (hy >= hud_h) break;
+            const uint32_t *hrow = hud_px + (size_t)hy * (size_t)hud_w;
+            uint32_t *drow = g_scaled + (size_t)y * (size_t)ww;
+            for (int hx = 0; hx < lim_hw; hx++) {
+                uint32_t hp = hrow[hx];
+                if (!hp) continue;
+                uint32_t a = hp >> 24;
+                if (a == 0) continue;
+                int x0 = hx * s;
+                int x1 = x0 + s;
+                if (x1 > lim_w) x1 = lim_w;
+                if (a == 255) {
+                    uint32_t col = hp & 0x00FFFFFFu;
+                    for (int x = x0; x < x1; x++) drow[x] = col;
+                } else {
+                    uint32_t ia = 255u - a;
+                    uint32_t sr = ((hp >> 16) & 0xFFu) * a;
+                    uint32_t sg = ((hp >> 8) & 0xFFu) * a;
+                    uint32_t sb = (hp & 0xFFu) * a;
+                    for (int x = x0; x < x1; x++) {
+                        uint32_t dp = drow[x];
+                        uint32_t r = (sr + ((dp >> 16) & 0xFFu) * ia) >> 8;
+                        uint32_t g = (sg + ((dp >> 8) & 0xFFu) * ia) >> 8;
+                        uint32_t b = (sb + (dp & 0xFFu) * ia) >> 8;
+                        drow[x] = (r << 16) | (g << 8) | b;
+                    }
+                }
+            }
+        }
+    }
+
     g_has_frame = 1;
     HDC hdc = GetDC(g_hwnd);
     if (hdc) {

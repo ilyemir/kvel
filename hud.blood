@@ -46,21 +46,13 @@ pub const ACT_TUT_SKIP: u64 = 92
 pub const ACT_AFK_DISCARD: u64 = 95
 pub const ACT_AFK_KEEP: u64 = 96
 
-pub const TUT_X: i64 = 136
-pub const TUT_Y: i64 = 72
 pub const TUT_W: i64 = 368
 pub const TUT_H: i64 = 204
 
-pub const AFK_X: i64 = 164
-pub const AFK_Y: i64 = 122
 pub const AFK_W: i64 = 312
 pub const AFK_H: i64 = 110
 
-pub const DRAWER_X: i64 = 384
-pub const DRAWER_Y: i64 = 30
 pub const DRAWER_W: i64 = 248
-pub const DRAWER_H: i64 = 322
-pub const DRAWER_IX: i64 = 394
 pub const DRAWER_IW: i64 = 228
 
 pub struct HitBox {
@@ -80,14 +72,61 @@ pub struct BarRect {
     pub slim: bool
 }
 
-pub fn hud_bar_rect(timer: TimerState, show_chrome: f64, journal_open: bool) -> BarRect {
+pub struct DrawerRect {
+    pub x: i64
+    pub y: i64
+    pub w: i64
+    pub h: i64
+    pub ix: i64
+    pub iw: i64
+}
+
+pub fn is_two_row_top(vw: i64) -> bool {
+    vw < 560
+}
+
+pub fn hud_bar_rect_vp(vw: i64, vh: i64, timer: TimerState, show_chrome: f64, journal_open: bool) -> BarRect {
     if timer.running && !journal_open && show_chrome <= 0.05 {
-        BarRect { x: 252, y: 332, w: 136, h: 22, slim: true }
-    } else if journal_open {
-        BarRect { x: 8, y: 324, w: 368, h: 28, slim: false }
+        let w: i64 = if vw < 152 { vw - 16 } else { 136 }
+        BarRect { x: (vw - w) / 2, y: vh - 28, w: w, h: 22, slim: true }
     } else {
-        BarRect { x: 136, y: 324, w: 368, h: 28, slim: false }
+        let w: i64 = if vw < 384 { vw - 16 } else { 368 }
+        let side_by_side = journal_open && vw >= 632
+        let bx: i64 = if side_by_side { (vw - 256 - w) / 2 } else { (vw - w) / 2 }
+        let max_x = if vw > w { vw - w } else { 0 }
+        BarRect { x: clamp_i64(bx, 0, max_x), y: vh - 36, w: w, h: 28, slim: false }
     }
+}
+
+pub fn hud_bar_rect(timer: TimerState, show_chrome: f64, journal_open: bool) -> BarRect {
+    hud_bar_rect_vp(SCENE_W.to_i64(), SCENE_H.to_i64(), timer, show_chrome, journal_open)
+}
+
+pub fn journal_drawer_rect_vp(vw: i64, vh: i64, bar_y: i64) -> DrawerRect {
+    let dw = if vw < DRAWER_W + 16 { vw - 16 } else { DRAWER_W }
+    let max_x = if vw > dw { vw - dw } else { 0 }
+    let dx = clamp_i64(vw - dw - 8, 0, max_x)
+    let dy: i64 = if is_two_row_top(vw) { 50 } else { 30 }
+    let max_bot: i64 = if vw < 632 { bar_y - 6 } else { vh - 8 }
+    let avail = max_bot - dy
+    let dh = if avail > 322 { 322 } else if avail < 120 { 120 } else { avail }
+    DrawerRect { x: dx, y: dy, w: dw, h: dh, ix: dx + 10, iw: dw - 20 }
+}
+
+fn tut_origin_vp(vw: i64, vh: i64) -> (i64, i64) {
+    let max_x = if vw > TUT_W { vw - TUT_W } else { 0 }
+    let max_y = if vh > TUT_H + 4 { vh - TUT_H - 4 } else { 0 }
+    let tx = clamp_i64((vw - TUT_W) / 2, 0, max_x)
+    let ty = clamp_i64((vh - TUT_H) / 2, 4, max_y)
+    (tx, ty)
+}
+
+fn afk_origin_vp(vw: i64, vh: i64) -> (i64, i64) {
+    let max_x = if vw > AFK_W { vw - AFK_W } else { 0 }
+    let max_y = if vh > AFK_H + 4 { vh - AFK_H - 4 } else { 0 }
+    let ax = clamp_i64((vw - AFK_W) / 2, 0, max_x)
+    let ay = clamp_i64((vh - AFK_H) / 2, 4, max_y)
+    (ax, ay)
 }
 
 fn inside(box_item: HitBox, mx: i64, my: i64) -> bool {
@@ -120,7 +159,46 @@ fn subjects_extra_h(journal: JournalData, adding_subject: bool) -> i64 {
     if adding_subject || journal.subjects.len() > 4 { 19 } else { 0 }
 }
 
-pub fn build_hud_boxes(
+fn task_row_cap(dr: DrawerRect, body_y: i64, extra: i64) -> u64 {
+    let base_cap: i64 = if extra > 0 { 6 } else { 7 }
+    let avail = (dr.y + dr.h - 26) - (body_y + 23)
+    let fit = avail / 20
+    if fit < 0 { 0 } else if fit > base_cap { base_cap.to_u64() } else { fit.to_u64() }
+}
+
+fn session_row_cap(dr: DrawerRect, body_y: i64, extra: i64) -> u64 {
+    let base_cap: i64 = if extra > 0 { 6 } else { 7 }
+    let avail = (dr.y + dr.h - 8) - (body_y + 34)
+    let fit = avail / 19
+    if fit < 0 { 0 } else if fit > base_cap { base_cap.to_u64() } else { fit.to_u64() }
+}
+
+fn mixer_ch_step(dr: DrawerRect, extra: i64) -> i64 {
+    if dr.h < 250 { 16 } else if dr.h < 285 { 19 } else if extra > 0 { 25 } else { 28 }
+}
+
+fn utility_strip_width(volume_pct: u64, muted: bool, is_tr: bool) -> i64 {
+    let lang_lbl = if is_tr { "TR" } else { "EN" }
+    let j_lbl = if is_tr { "GUNLUK" } else { "JOURNAL" }
+    let eco_lbl = if is_tr { "EKO" } else { "ECO" }
+    let vol_lbl = if muted { "OFF" } else { "$volume_pct%" }
+    10 + 1 + (text_width(vol_lbl, 1) + 6) + 1 + 10 + 7 + (text_width(eco_lbl, 1) + 6) + 4 + (text_width("DND", 1) + 6) + 4 + (text_width(j_lbl, 1) + 6) + 4 + (text_width(lang_lbl, 1) + 6) + 3 + 12
+}
+
+fn worlds_strip_width(is_tr: bool) -> i64 {
+    let total: i64 = 0
+    for i in 0..WORLD_COUNT {
+        total += text_width(world_label(i, is_tr), 1) + 6
+        if i + 1 < WORLD_COUNT {
+            total += 2
+        }
+    }
+    total
+}
+
+pub fn build_hud_boxes_vp(
+    vw: i64,
+    vh: i64,
     timer: TimerState,
     journal: JournalData,
     volume_pct: u64,
@@ -137,21 +215,23 @@ pub fn build_hud_boxes(
 ) -> Vec<HitBox> {
     let boxes = Vec.with_capacity<HitBox>(56)
     if afk_prompt_open {
-        let by = AFK_Y + AFK_H - 28
+        let (ax, ay) = afk_origin_vp(vw, vh)
+        let by = ay + AFK_H - 28
         let keep_lbl = if is_tr { "TUT [K]" } else { "KEEP [K]" }
         let kw = text_width(keep_lbl, 1) + 12
-        boxes.push(HitBox { x: AFK_X + 16, y: by, w: kw, h: 17, action: ACT_AFK_KEEP, label: keep_lbl })
+        boxes.push(HitBox { x: ax + 16, y: by, w: kw, h: 17, action: ACT_AFK_KEEP, label: keep_lbl })
 
         let disc_lbl = if is_tr { "SIL [ENTER]" } else { "DISCARD [ENTER]" }
         let dw = text_width(disc_lbl, 1) + 12
-        boxes.push(HitBox { x: AFK_X + AFK_W - 16 - dw, y: by, w: dw, h: 17, action: ACT_AFK_DISCARD, label: disc_lbl })
+        boxes.push(HitBox { x: ax + AFK_W - 16 - dw, y: by, w: dw, h: 17, action: ACT_AFK_DISCARD, label: disc_lbl })
         return boxes
     }
     if tutorial_open {
-        let by = TUT_Y + TUT_H - 28
+        let (tx, ty) = tut_origin_vp(vw, vh)
+        let by = ty + TUT_H - 28
         let skip_lbl = if is_tr { "ATLA [ESC]" } else { "SKIP [ESC]" }
         let sw = text_width(skip_lbl, 1) + 10
-        boxes.push(HitBox { x: TUT_X + 14, y: by, w: sw, h: 16, action: ACT_TUT_SKIP, label: skip_lbl })
+        boxes.push(HitBox { x: tx + 14, y: by, w: sw, h: 16, action: ACT_TUT_SKIP, label: skip_lbl })
 
         let next_lbl = if tutorial_step >= 2 {
             if is_tr { "BASLA [ENTER]" } else { "START [ENTER]" }
@@ -159,7 +239,7 @@ pub fn build_hud_boxes(
             if is_tr { "ILERI [ENTER]" } else { "NEXT [ENTER]" }
         }
         let nw = text_width(next_lbl, 1) + 12
-        let nx = TUT_X + TUT_W - 14 - nw
+        let nx = tx + TUT_W - 14 - nw
         boxes.push(HitBox { x: nx, y: by, w: nw, h: 16, action: ACT_TUT_NEXT, label: next_lbl })
 
         if tutorial_step > 0 {
@@ -175,61 +255,74 @@ pub fn build_hud_boxes(
 
     let top_visible = show_chrome > 0.05 || journal_open
     if top_visible {
-        let x: i64 = 12
+        let two_row = is_two_row_top(vw)
+        let wx: i64 = if two_row {
+            let ww = worlds_strip_width(is_tr)
+            clamp_i64((vw - ww) / 2, 4, vw)
+        } else {
+            12
+        }
         for i in 0..WORLD_COUNT {
             let lbl = world_label(i, is_tr)
             let bw = text_width(lbl, 1) + 6
-            boxes.push(HitBox { x: x, y: 8, w: bw, h: 17, action: i + 1, label: lbl })
-            x += bw + 2
+            boxes.push(HitBox { x: wx, y: 8, w: bw, h: 17, action: i + 1, label: lbl })
+            wx += bw + 2
         }
 
-        let rx: i64 = SCENE_W.to_i64() - 12
+        let util_y: i64 = if two_row { 28 } else { 8 }
+        let rx: i64 = if two_row {
+            let uw = utility_strip_width(volume_pct, muted, is_tr)
+            clamp_i64((vw + uw) / 2, uw + 4, vw - 4)
+        } else {
+            vw - 12
+        }
+
         let hw: i64 = 12
         rx -= hw
-        boxes.push(HitBox { x: rx, y: 8, w: hw, h: 17, action: ACT_HELP, label: "?" })
+        boxes.push(HitBox { x: rx, y: util_y, w: hw, h: 17, action: ACT_HELP, label: "?" })
 
         rx -= 3
         let lang_lbl = if is_tr { "TR" } else { "EN" }
         let lw = text_width(lang_lbl, 1) + 6
         rx -= lw
-        boxes.push(HitBox { x: rx, y: 8, w: lw, h: 17, action: ACT_LANG, label: lang_lbl })
+        boxes.push(HitBox { x: rx, y: util_y, w: lw, h: 17, action: ACT_LANG, label: lang_lbl })
 
         rx -= 4
         let j_lbl = if is_tr { "GUNLUK" } else { "JOURNAL" }
         let jw = text_width(j_lbl, 1) + 6
         rx -= jw
-        boxes.push(HitBox { x: rx, y: 8, w: jw, h: 17, action: ACT_JOURNAL, label: j_lbl })
+        boxes.push(HitBox { x: rx, y: util_y, w: jw, h: 17, action: ACT_JOURNAL, label: j_lbl })
 
         rx -= 4
         let dnd_lbl = "DND"
         let dw = text_width(dnd_lbl, 1) + 6
         rx -= dw
-        boxes.push(HitBox { x: rx, y: 8, w: dw, h: 17, action: ACT_DND, label: dnd_lbl })
+        boxes.push(HitBox { x: rx, y: util_y, w: dw, h: 17, action: ACT_DND, label: dnd_lbl })
 
         rx -= 4
         let eco_lbl = if is_tr { "EKO" } else { "ECO" }
         let ew = text_width(eco_lbl, 1) + 6
         rx -= ew
-        boxes.push(HitBox { x: rx, y: 8, w: ew, h: 17, action: ACT_ECO, label: eco_lbl })
+        boxes.push(HitBox { x: rx, y: util_y, w: ew, h: 17, action: ACT_ECO, label: eco_lbl })
 
         rx -= 7
         let pw: i64 = 10
         rx -= pw
-        boxes.push(HitBox { x: rx, y: 8, w: pw, h: 17, action: ACT_VOL_UP, label: "+" })
+        boxes.push(HitBox { x: rx, y: util_y, w: pw, h: 17, action: ACT_VOL_UP, label: "+" })
 
         rx -= 1
         let vol_lbl = if muted { "OFF" } else { "$volume_pct%" }
-        let vw = text_width(vol_lbl, 1) + 6
-        rx -= vw
-        boxes.push(HitBox { x: rx, y: 8, w: vw, h: 17, action: ACT_MUTE, label: vol_lbl })
+        let vol_w = text_width(vol_lbl, 1) + 6
+        rx -= vol_w
+        boxes.push(HitBox { x: rx, y: util_y, w: vol_w, h: 17, action: ACT_MUTE, label: vol_lbl })
 
         rx -= 1
         let mw: i64 = 10
         rx -= mw
-        boxes.push(HitBox { x: rx, y: 8, w: mw, h: 17, action: ACT_VOL_DOWN, label: "-" })
+        boxes.push(HitBox { x: rx, y: util_y, w: mw, h: 17, action: ACT_VOL_DOWN, label: "-" })
     }
 
-    let br = hud_bar_rect(timer, show_chrome, journal_open)
+    let br = hud_bar_rect_vp(vw, vh, timer, show_chrome, journal_open)
     if !br.slim {
         let mode_lbl = if timer.phase == 2 {
             if is_tr { "MOLA" } else { "BREAK" }
@@ -267,41 +360,42 @@ pub fn build_hud_boxes(
     }
 
     if journal_open {
-        boxes.push(HitBox { x: 608, y: 36, w: 16, h: 14, action: ACT_JOURNAL, label: "X" })
-        boxes.push(HitBox { x: 590, y: 74, w: 14, h: 13, action: ACT_GOAL_DOWN, label: "-" })
-        boxes.push(HitBox { x: 608, y: 74, w: 14, h: 13, action: ACT_GOAL_UP, label: "+" })
+        let dr = journal_drawer_rect_vp(vw, vh, br.y)
+        boxes.push(HitBox { x: dr.x + 224, y: dr.y + 6, w: 16, h: 14, action: ACT_JOURNAL, label: "X" })
+        boxes.push(HitBox { x: dr.x + 206, y: dr.y + 44, w: 14, h: 13, action: ACT_GOAL_DOWN, label: "-" })
+        boxes.push(HitBox { x: dr.x + 224, y: dr.y + 44, w: 14, h: 13, action: ACT_GOAL_UP, label: "+" })
 
         let add_subj_lbl = if adding_subject {
             if is_tr { "VAZGEC" } else { "CANCEL" }
         } else {
             if is_tr { "+ EKLE" } else { "+ ADD" }
         }
-        boxes.push(HitBox { x: 544, y: 98, w: 44, h: 13, action: ACT_SUBJ_ADD_TOGGLE, label: add_subj_lbl })
+        boxes.push(HitBox { x: dr.x + 160, y: dr.y + 68, w: 44, h: 13, action: ACT_SUBJ_ADD_TOGGLE, label: add_subj_lbl })
         let del_subj_lbl = if is_tr { "SIL" } else { "DEL" }
-        boxes.push(HitBox { x: 592, y: 98, w: 30, h: 13, action: ACT_SUBJ_DEL, label: del_subj_lbl })
+        boxes.push(HitBox { x: dr.x + 208, y: dr.y + 68, w: 30, h: 13, action: ACT_SUBJ_DEL, label: del_subj_lbl })
 
         let n_subj = journal.subjects.len()
         let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
         for s in 0..r1_n {
-            let sx = DRAWER_IX + s.to_i64() * 58
-            boxes.push(HitBox { x: sx, y: 114, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
+            let sx = dr.ix + s.to_i64() * 58
+            boxes.push(HitBox { x: sx, y: dr.y + 84, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
         }
 
         if adding_subject {
-            boxes.push(HitBox { x: DRAWER_IX, y: 133, w: 180, h: 16, action: ACT_SUBJ_INPUT, label: "" })
-            boxes.push(HitBox { x: DRAWER_IX + 184, y: 133, w: 44, h: 16, action: ACT_SUBJ_CONFIRM, label: "OK" })
+            boxes.push(HitBox { x: dr.ix, y: dr.y + 103, w: 180, h: 16, action: ACT_SUBJ_INPUT, label: "" })
+            boxes.push(HitBox { x: dr.ix + 184, y: dr.y + 103, w: 44, h: 16, action: ACT_SUBJ_CONFIRM, label: "OK" })
         } else if n_subj > 4 {
             let r2_n: u64 = if n_subj > MAX_SUBJECTS { MAX_SUBJECTS } else { n_subj }
             for s in 4..r2_n {
                 let col = (s - 4).to_i64()
-                let sx = DRAWER_IX + col * 58
-                boxes.push(HitBox { x: sx, y: 133, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
+                let sx = dr.ix + col * 58
+                boxes.push(HitBox { x: sx, y: dr.y + 103, w: 54, h: 15, action: ACT_SUBJ_BASE + s, label: journal.subjects[s].name.clone() })
             }
         }
 
         let extra = subjects_extra_h(journal, adding_subject)
-        let tab_y = 136 + extra
-        let body_y = 156 + extra
+        let tab_y = dr.y + 106 + extra
+        let body_y = dr.y + 126 + extra
 
         let t0_lbl = if is_tr { "GOREVLER" } else { "TASKS" }
         let t1_lbl = if is_tr { "OTURUMLAR" } else { "SESSIONS" }
@@ -309,50 +403,98 @@ pub fn build_hud_boxes(
         let tw0 = text_width(t0_lbl, 1) + 6
         let tw1 = text_width(t1_lbl, 1) + 6
         let tw2 = text_width(t2_lbl, 1) + 6
-        let tx = DRAWER_IX
-        boxes.push(HitBox { x: tx, y: tab_y, w: tw0, h: 15, action: ACT_TAB_TASKS, label: t0_lbl })
-        tx += tw0 + 8
-        boxes.push(HitBox { x: tx, y: tab_y, w: tw1, h: 15, action: ACT_TAB_SESSIONS, label: t1_lbl })
-        tx += tw1 + 8
-        boxes.push(HitBox { x: tx, y: tab_y, w: tw2, h: 15, action: ACT_TAB_MIXER, label: t2_lbl })
+        let tab_x = dr.ix
+        boxes.push(HitBox { x: tab_x, y: tab_y, w: tw0, h: 15, action: ACT_TAB_TASKS, label: t0_lbl })
+        tab_x += tw0 + 8
+        boxes.push(HitBox { x: tab_x, y: tab_y, w: tw1, h: 15, action: ACT_TAB_SESSIONS, label: t1_lbl })
+        tab_x += tw1 + 8
+        boxes.push(HitBox { x: tab_x, y: tab_y, w: tw2, h: 15, action: ACT_TAB_MIXER, label: t2_lbl })
 
         if journal_tab == 0 {
-            boxes.push(HitBox { x: DRAWER_IX, y: body_y, w: 180, h: 18, action: ACT_TASK_INPUT, label: "" })
+            boxes.push(HitBox { x: dr.ix, y: body_y, w: 180, h: 18, action: ACT_TASK_INPUT, label: "" })
             let add_lbl = if is_tr { "EKLE" } else { "ADD" }
-            boxes.push(HitBox { x: DRAWER_IX + 184, y: body_y, w: 44, h: 18, action: ACT_TASK_ADD, label: add_lbl })
+            boxes.push(HitBox { x: dr.ix + 184, y: body_y, w: 44, h: 18, action: ACT_TASK_ADD, label: add_lbl })
 
-            let cap: u64 = if extra > 0 { 6 } else { 7 }
+            let cap = task_row_cap(dr, body_y, extra)
             let max_show: u64 = if journal.tasks.len() > cap { cap } else { journal.tasks.len() }
             for i in 0..max_show {
                 let ry = body_y + 23 + i.to_i64() * 20
-                boxes.push(HitBox { x: DRAWER_IX, y: ry, w: 196, h: 16, action: ACT_TASK_TOGGLE_BASE + i, label: "" })
-                boxes.push(HitBox { x: 606, y: ry + 1, w: 16, h: 14, action: ACT_TASK_DEL_BASE + i, label: "X" })
+                boxes.push(HitBox { x: dr.ix, y: ry, w: 196, h: 16, action: ACT_TASK_TOGGLE_BASE + i, label: "" })
+                boxes.push(HitBox { x: dr.x + 222, y: ry + 1, w: 16, h: 14, action: ACT_TASK_DEL_BASE + i, label: "X" })
             }
-            if journal_has_done_tasks(journal) {
+            if journal_has_done_tasks(journal) && dr.h >= 190 {
                 let clr_lbl = if is_tr { "TEMIZLE" } else { "CLEAR DONE" }
                 let cw = text_width(clr_lbl, 1) + 10
-                boxes.push(HitBox { x: DRAWER_IX, y: 329, w: cw, h: 15, action: ACT_TASK_CLEAR, label: clr_lbl })
+                boxes.push(HitBox { x: dr.ix, y: dr.y + dr.h - 23, w: cw, h: 15, action: ACT_TASK_CLEAR, label: clr_lbl })
             }
         } else if journal_tab == 2 {
             let preset_lbl = if is_tr { "DUNYA" } else { "WORLD" }
-            boxes.push(HitBox { x: 540, y: body_y, w: 42, h: 14, action: ACT_MIX_PRESET, label: preset_lbl })
+            boxes.push(HitBox { x: dr.x + 156, y: body_y, w: 42, h: 14, action: ACT_MIX_PRESET, label: preset_lbl })
             let mute_lbl = if muted {
                 if is_tr { "KAPALI" } else { "OFF" }
             } else {
                 if is_tr { "ACIK" } else { "ON" }
             }
-            boxes.push(HitBox { x: 586, y: body_y, w: 36, h: 14, action: ACT_MUTE, label: mute_lbl })
+            boxes.push(HitBox { x: dr.x + 202, y: body_y, w: 36, h: 14, action: ACT_MUTE, label: mute_lbl })
 
-            let ch_step: i64 = if extra > 0 { 25 } else { 28 }
+            let ch_step = mixer_ch_step(dr, extra)
             let ch_y0 = body_y + 21
             for c in 0..4u64 {
                 let ry = ch_y0 + c.to_i64() * ch_step
-                boxes.push(HitBox { x: 486, y: ry, w: 14, h: 14, action: ACT_CH_DOWN_BASE + c, label: "-" })
-                boxes.push(HitBox { x: 606, y: ry, w: 14, h: 14, action: ACT_CH_UP_BASE + c, label: "+" })
+                if ry + 14 <= dr.y + dr.h - 6 {
+                    boxes.push(HitBox { x: dr.x + 102, y: ry, w: 14, h: 14, action: ACT_CH_DOWN_BASE + c, label: "-" })
+                    boxes.push(HitBox { x: dr.x + 222, y: ry, w: 14, h: 14, action: ACT_CH_UP_BASE + c, label: "+" })
+                }
             }
         }
     }
     boxes
+}
+
+pub fn build_hud_boxes(
+    timer: TimerState,
+    journal: JournalData,
+    volume_pct: u64,
+    muted: bool,
+    is_tr: bool,
+    show_chrome: f64,
+    journal_open: bool,
+    journal_tab: u64,
+    adding_subject: bool,
+    hud_hidden: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
+    afk_prompt_open: bool,
+) -> Vec<HitBox> {
+    build_hud_boxes_vp(SCENE_W.to_i64(), SCENE_H.to_i64(), timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
+}
+
+pub fn hit_test_hud_vp(
+    vw: i64,
+    vh: i64,
+    mx: i64,
+    my: i64,
+    timer: TimerState,
+    journal: JournalData,
+    volume_pct: u64,
+    muted: bool,
+    is_tr: bool,
+    show_chrome: f64,
+    journal_open: bool,
+    journal_tab: u64,
+    adding_subject: bool,
+    hud_hidden: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
+    afk_prompt_open: bool,
+) -> u64 {
+    let boxes = build_hud_boxes_vp(vw, vh, timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
+    for i in 0..boxes.len() {
+        if inside(boxes[i], mx, my) {
+            return boxes[i].action
+        }
+    }
+    0
 }
 
 pub fn hit_test_hud(
@@ -372,25 +514,21 @@ pub fn hit_test_hud(
     tutorial_step: u64,
     afk_prompt_open: bool,
 ) -> u64 {
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
-    for i in 0..boxes.len() {
-        if inside(boxes[i], mx, my) {
-            return boxes[i].action
-        }
-    }
-    0
+    hit_test_hud_vp(SCENE_W.to_i64(), SCENE_H.to_i64(), mx, my, timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, tutorial_open, tutorial_step, afk_prompt_open)
 }
 
-fn draw_progress_bar(mut buf: Vec<u32>, x: i64, y: i64, w: i64, h: i64, pct: f64, col: u32) {
-    fill_rect(mut buf, x, y, w, h, 0x2E2933, 0.85)
+fn draw_progress_bar_hud(mut buf: Vec<u32>, vw: i64, vh: i64, x: i64, y: i64, w: i64, h: i64, pct: f64, col: u32) {
+    fill_rect_hud(mut buf, vw, vh, x, y, w, h, 0x2E2933, 0.85)
     let fw = (w.to_f64() * clamp_f64(pct, 0.0, 1.0)).to_i64()
     if fw > 0 {
-        fill_rect(mut buf, x, y, fw, h, col, 0.96)
+        fill_rect_hud(mut buf, vw, vh, x, y, fw, h, col, 0.96)
     }
 }
 
-fn draw_panel(
+fn draw_panel_hud(
     mut buf: Vec<u32>,
+    vw: i64,
+    vh: i64,
     x: i64,
     y: i64,
     w: i64,
@@ -403,12 +541,14 @@ fn draw_panel(
     if w <= 2 || h <= 2 {
         return
     }
-    fill_rect(mut buf, x, y, w, h, tint, alpha)
-    draw_border(mut buf, x, y, w, h, border_col, border_a)
+    fill_rect_hud(mut buf, vw, vh, x, y, w, h, tint, alpha)
+    draw_border_hud(mut buf, vw, vh, x, y, w, h, border_col, border_a)
 }
 
-fn draw_subject_chip(
+fn draw_subject_chip_hud(
     mut buf: Vec<u32>,
+    vw: i64,
+    vh: i64,
     sx: i64,
     sy: i64,
     subj: Subject,
@@ -418,14 +558,16 @@ fn draw_subject_chip(
     dim: u32,
 ) {
     let scol = subj.color
-    fill_rect(mut buf, sx, sy, 54, 15, if sel { scol } else { 0x1B181F }, if sel { 0.24 } else if hover { 0.90 } else { 0.72 })
-    draw_border(mut buf, sx, sy, 54, 15, if sel { scol } else { 0x2E2933 }, if sel { 0.90 } else { 0.90 })
-    fill_rect(mut buf, sx + 3, sy + 6, 3, 3, scol, 0.98)
-    draw_text(mut buf, sx + 9, sy + 4, subj.name, 1, if sel || hover { fg } else { dim }, 0.96, false)
+    fill_rect_hud(mut buf, vw, vh, sx, sy, 54, 15, if sel { scol } else { 0x1B181F }, if sel { 0.24 } else if hover { 0.90 } else { 0.72 })
+    draw_border_hud(mut buf, vw, vh, sx, sy, 54, 15, if sel { scol } else { 0x2E2933 }, 0.90)
+    fill_rect_hud(mut buf, vw, vh, sx + 3, sy + 6, 3, 3, scol, 0.98)
+    draw_text_hud(mut buf, vw, vh, sx + 9, sy + 4, subj.name, 1, if sel || hover { fg } else { dim }, 0.96, false)
 }
 
-pub fn draw_hud(
+pub fn draw_hud_vp(
     mut buf: Vec<u32>,
+    vw: i64,
+    vh: i64,
     world_idx: u64,
     timer: TimerState,
     journal: JournalData,
@@ -471,17 +613,19 @@ pub fn draw_hud(
     let border_col: u32 = 0x2E2933
     let panel_a = if eco { 0.90 } else if w.light_sky { 0.80 } else { 0.72 }
     let top_a = if journal_open { 1.0 } else { show_chrome }
+    let two_row = is_two_row_top(vw)
 
-    let boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, false, 0, false)
+    let boxes = build_hud_boxes_vp(vw, vh, timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, false, 0, false)
 
-    if top_a > 0.05 && !hud_hidden {
-        let min_lx: i64 = 640
+    if top_visible_check(top_a, hud_hidden) {
+        let min_lx: i64 = vw
         let max_lx: i64 = 0
-        let min_rx: i64 = 640
+        let min_rx: i64 = vw
         let max_rx: i64 = 0
+        let util_y: i64 = if two_row { 28 } else { 8 }
         for i in 0..boxes.len() {
             let b = boxes[i]
-            if b.y < 30 {
+            if b.y < 46 {
                 if b.action >= 1 && b.action <= WORLD_COUNT {
                     if b.x < min_lx { min_lx = b.x }
                     if b.x + b.w > max_lx { max_lx = b.x + b.w }
@@ -492,17 +636,17 @@ pub fn draw_hud(
             }
         }
         if max_lx > min_lx {
-            draw_panel(mut buf, min_lx - 3, 8, (max_lx - min_lx) + 6, 17, bg_base, panel_a * top_a, border_col, 0.88 * top_a)
+            draw_panel_hud(mut buf, vw, vh, min_lx - 3, 8, (max_lx - min_lx) + 6, 17, bg_base, panel_a * top_a, border_col, 0.88 * top_a)
         }
         if max_rx > min_rx {
-            draw_panel(mut buf, min_rx - 3, 8, (max_rx - min_rx) + 6, 17, bg_base, panel_a * top_a, border_col, 0.88 * top_a)
+            draw_panel_hud(mut buf, vw, vh, min_rx - 3, util_y, (max_rx - min_rx) + 6, 17, bg_base, panel_a * top_a, border_col, 0.88 * top_a)
         }
 
         for i in 0..boxes.len() {
             let b = boxes[i]
-            if b.y < 30 {
+            if b.y < 46 {
                 if b.action == ACT_ECO {
-                    fill_rect(mut buf, b.x - 3, 12, 1, 9, border_col, 0.90 * top_a)
+                    fill_rect_hud(mut buf, vw, vh, b.x - 3, b.y + 4, 1, 9, border_col, 0.90 * top_a)
                 }
                 let is_world_active = b.action >= 1 && b.action <= WORLD_COUNT && (b.action - 1) == world_idx
                 let is_hover = inside(b, hover_x, hover_y)
@@ -518,13 +662,13 @@ pub fn draw_hud(
                     dim
                 }
                 let tx = b.x + (b.w - text_width(b.label, 1)) / 2
-                draw_text(mut buf, tx, b.y + 5, b.label, 1, txt_col, 0.96 * top_a, false)
+                draw_text_hud(mut buf, vw, vh, tx, b.y + 5, b.label, 1, txt_col, 0.96 * top_a, false)
                 if is_world_active || is_j_btn || is_dnd_on {
-                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, accent, 0.96 * top_a)
+                    fill_rect_hud(mut buf, vw, vh, tx, b.y + 14, text_width(b.label, 1), 1, accent, 0.96 * top_a)
                 } else if is_eco_on {
-                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, w.accent_alt, 0.96 * top_a)
+                    fill_rect_hud(mut buf, vw, vh, tx, b.y + 14, text_width(b.label, 1), 1, w.accent_alt, 0.96 * top_a)
                 } else if is_hover {
-                    fill_rect(mut buf, tx, b.y + 14, text_width(b.label, 1), 1, fg, 0.55 * top_a)
+                    fill_rect_hud(mut buf, vw, vh, tx, b.y + 14, text_width(b.label, 1), 1, fg, 0.55 * top_a)
                 }
             }
         }
@@ -537,21 +681,23 @@ pub fn draw_hud(
             world_label(world_idx, is_tr)
         }
         let tw = text_width(cap, 1)
-        let center_x: i64 = if journal_open { 192 } else { 320 }
-        let tx = center_x - tw / 2
-        draw_panel(mut buf, tx - 10, 34, tw + 20, 17, bg_base, 0.78 * toast_alpha, border_col, 0.85 * toast_alpha)
-        draw_text(mut buf, tx, 39, cap, 1, fg, 0.96 * toast_alpha, false)
+        let center_x: i64 = if journal_open && vw >= 632 { (vw - 256) / 2 } else { vw / 2 }
+        let max_tx = if vw > tw + 12 { vw - tw - 12 } else { 12 }
+        let tx = clamp_i64(center_x - tw / 2, 12, max_tx)
+        let ty: i64 = if two_row { 50 } else { 34 }
+        draw_panel_hud(mut buf, vw, vh, tx - 10, ty, tw + 20, 17, bg_base, 0.78 * toast_alpha, border_col, 0.85 * toast_alpha)
+        draw_text_hud(mut buf, vw, vh, tx, ty + 5, cap, 1, fg, 0.96 * toast_alpha, false)
     }
 
+    let br = hud_bar_rect_vp(vw, vh, timer, show_chrome, journal_open)
     if !hud_hidden {
-        let br = hud_bar_rect(timer, show_chrome, journal_open)
         let bar_alpha = if eco { 0.92 } else if w.light_sky { 0.82 } else { 0.76 }
-        draw_panel(mut buf, br.x, br.y, br.w, br.h, bg_base, bar_alpha, border_col, 0.90)
+        draw_panel_hud(mut buf, vw, vh, br.x, br.y, br.w, br.h, bg_base, bar_alpha, border_col, 0.90)
 
         let clock = timer_display_text(timer)
         if br.slim {
             let dot_a = if is_paused && !pulse_on { 0.25 } else { 0.98 }
-            fill_rect(mut buf, br.x + 7, br.y + 9, 3, 3, accent, dot_a)
+            fill_rect_hud(mut buf, vw, vh, br.x + 7, br.y + 9, 3, 3, accent, dot_a)
             let m_lbl = if is_break {
                 if is_tr { "MOLA" } else { "BRK" }
             } else if timer.overflow {
@@ -559,25 +705,25 @@ pub fn draw_hud(
             } else {
                 mode_label(timer.mode)
             }
-            draw_text(mut buf, br.x + 14, br.y + 7, m_lbl, 1, accent, 0.94, false)
+            draw_text_hud(mut buf, vw, vh, br.x + 14, br.y + 7, m_lbl, 1, accent, 0.94, false)
             let cw = text_width(clock, 2)
-            draw_text(mut buf, br.x + br.w - 8 - cw, br.y + 4, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
-            draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
+            draw_text_hud(mut buf, vw, vh, br.x + br.w - 8 - cw, br.y + 4, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
+            draw_progress_bar_hud(mut buf, vw, vh, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
         } else {
-            fill_rect(mut buf, br.x + 46, br.y + 7, 1, 14, border_col, 0.95)
+            fill_rect_hud(mut buf, vw, vh, br.x + 46, br.y + 7, 1, 14, border_col, 0.95)
             let subj_col = active_subject_color(journal)
-            fill_rect(mut buf, br.x + 53, br.y + 12, 4, 4, subj_col, 0.98)
+            fill_rect_hud(mut buf, vw, vh, br.x + 53, br.y + 12, 4, 4, subj_col, 0.98)
 
             let cw = text_width(clock, 2)
-            let cx = br.x + 170 - cw / 2
+            let cx = br.x + (br.w * 170) / 368 - cw / 2
             if timer.running {
-                fill_rect(mut buf, cx - 7, br.y + 12, 3, 3, accent, 0.98)
+                fill_rect_hud(mut buf, vw, vh, cx - 7, br.y + 12, 3, 3, accent, 0.98)
             } else if is_paused {
-                fill_rect(mut buf, cx - 7, br.y + 12, 3, 3, dim, if pulse_on { 0.85 } else { 0.22 })
+                fill_rect_hud(mut buf, vw, vh, cx - 7, br.y + 12, 3, 3, dim, if pulse_on { 0.85 } else { 0.22 })
             }
-            draw_text(mut buf, cx, br.y + 6, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
+            draw_text_hud(mut buf, vw, vh, cx, br.y + 6, clock, 2, if timer.overflow { w.accent_alt } else { fg }, 0.98, true)
 
-            draw_progress_bar(mut buf, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
+            draw_progress_bar_hud(mut buf, vw, vh, br.x + 6, br.y + br.h - 2, br.w - 12, 1, timer_progress(timer), accent)
 
             for i in 0..boxes.len() {
                 let b = boxes[i]
@@ -585,23 +731,23 @@ pub fn draw_hud(
                     let is_hover = inside(b, hover_x, hover_y)
                     let tw = text_width(b.label, 1)
                     let tx = b.x + (b.w - tw) / 2
-                    draw_text(mut buf, tx, b.y + 6, b.label, 1, if is_hover { fg } else { accent }, 0.96, false)
+                    draw_text_hud(mut buf, vw, vh, tx, b.y + 6, b.label, 1, if is_hover { fg } else { accent }, 0.96, false)
                 } else if b.action == ACT_SUBJECT_NEXT {
                     let is_hover = inside(b, hover_x, hover_y)
-                    draw_text(mut buf, b.x + 11, b.y + 6, b.label, 1, if is_hover { fg } else { dim }, 0.95, false)
+                    draw_text_hud(mut buf, vw, vh, b.x + 11, b.y + 6, b.label, 1, if is_hover { fg } else { dim }, 0.95, false)
                 } else if b.action == ACT_START || b.action == ACT_BREAK || b.action == ACT_DONE {
                     let is_hover = inside(b, hover_x, hover_y)
                     let is_primary = b.action == ACT_START
                     let is_break_cue = b.action == ACT_BREAK && timer.overflow
                     let tw = text_width(b.label, 1)
                     let tx = b.x + (b.w - tw) / 2
-                    draw_text(mut buf, tx, b.y + 6, b.label, 1, if is_primary || is_break_cue || is_hover { fg } else { dim }, 0.96, false)
+                    draw_text_hud(mut buf, vw, vh, tx, b.y + 6, b.label, 1, if is_primary || is_break_cue || is_hover { fg } else { dim }, 0.96, false)
                     if is_primary {
-                        fill_rect(mut buf, tx, b.y + 15, tw, 1, accent, 0.94)
+                        fill_rect_hud(mut buf, vw, vh, tx, b.y + 15, tw, 1, accent, 0.94)
                     } else if is_break_cue {
-                        fill_rect(mut buf, tx, b.y + 15, tw, 1, w.accent_alt, if pulse_on { 0.95 } else { 0.45 })
+                        fill_rect_hud(mut buf, vw, vh, tx, b.y + 15, tw, 1, w.accent_alt, if pulse_on { 0.95 } else { 0.45 })
                     } else if is_hover {
-                        fill_rect(mut buf, tx, b.y + 15, tw, 1, fg, 0.60)
+                        fill_rect_hud(mut buf, vw, vh, tx, b.y + 15, tw, 1, fg, 0.60)
                     }
                 }
             }
@@ -609,7 +755,8 @@ pub fn draw_hud(
     }
 
     if journal_open && !hud_hidden {
-        draw_panel(mut buf, DRAWER_X, DRAWER_Y, DRAWER_W, DRAWER_H, bg_base, 0.90, border_col, 0.95)
+        let dr = journal_drawer_rect_vp(vw, vh, br.y)
+        draw_panel_hud(mut buf, vw, vh, dr.x, dr.y, dr.w, dr.h, bg_base, 0.90, border_col, 0.95)
 
         let live_secs: u64 = if timer.phase == 1 { timer.elapsed_ms / 1000 } else { 0 }
         let total_secs = journal.total_focus_secs + live_secs
@@ -617,10 +764,10 @@ pub fn draw_hud(
         let goal_secs = journal.daily_goal_mins * 60
         let lv = knight_level(total_secs)
         let rank_hdr = if is_tr { "SV.$lv ${knight_title(lv, true)}" } else { "LV.$lv ${knight_title(lv, false)}" }
-        draw_text(mut buf, DRAWER_IX, 40, rank_hdr, 1, w.accent_alt, 0.98, false)
+        draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + 10, rank_hdr, 1, w.accent_alt, 0.98, false)
 
-        let x_hover = hover_x >= 608 && hover_x < 624 && hover_y >= 36 && hover_y < 50
-        draw_text(mut buf, 613, 40, "X", 1, if x_hover { fg } else { dim }, 0.95, false)
+        let x_hover = hover_x >= dr.x + 224 && hover_x < dr.x + 240 && hover_y >= dr.y + 6 && hover_y < dr.y + 20
+        draw_text_hud(mut buf, vw, vh, dr.x + 229, dr.y + 10, "X", 1, if x_hover { fg } else { dim }, 0.95, false)
 
         let purity = avg_session_purity(journal)
         let sp_line = if is_tr {
@@ -628,86 +775,86 @@ pub fn draw_hud(
         } else {
             "STREAK: ${journal.streak_days}D  PURITY: $purity%"
         }
-        draw_text(mut buf, DRAWER_IX, 53, sp_line, 1, dim, 0.92, false)
+        draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + 23, sp_line, 1, dim, 0.92, false)
         let total_h = total_secs / 3600
         let next_h = knight_next_hours(lv)
         let xp_txt = "${total_h}/${next_h}H"
-        draw_text(mut buf, DRAWER_IX + DRAWER_IW - text_width(xp_txt, 1), 53, xp_txt, 1, dim, 0.88, false)
-        draw_progress_bar(mut buf, DRAWER_IX, 63, DRAWER_IW, 3, knight_xp_progress(total_secs), w.accent_alt)
+        draw_text_hud(mut buf, vw, vh, dr.ix + dr.iw - text_width(xp_txt, 1), dr.y + 23, xp_txt, 1, dim, 0.88, false)
+        draw_progress_bar_hud(mut buf, vw, vh, dr.ix, dr.y + 33, dr.iw, 3, knight_xp_progress(total_secs), w.accent_alt)
 
-        fill_rect(mut buf, DRAWER_IX, 70, DRAWER_IW, 1, border_col, 0.95)
+        fill_rect_hud(mut buf, vw, vh, dr.ix, dr.y + 40, dr.iw, 1, border_col, 0.95)
 
         let today_lbl = format_duration_short(today_secs, is_tr)
         let goal_lbl = format_duration_short(goal_secs, is_tr)
         let g_line = if is_tr { "BUGUN: $today_lbl / $goal_lbl" } else { "TODAY: $today_lbl / $goal_lbl" }
-        draw_text(mut buf, DRAWER_IX, 78, g_line, 1, fg, 0.96, false)
-        let gd_hover = hover_x >= 590 && hover_x < 604 && hover_y >= 74 && hover_y < 87
-        let gu_hover = hover_x >= 608 && hover_x < 622 && hover_y >= 74 && hover_y < 87
-        fill_rect(mut buf, 590, 74, 14, 13, 0x1B181F, if gd_hover { 0.98 } else { 0.85 })
-        draw_border(mut buf, 590, 74, 14, 13, border_col, 0.90)
-        draw_text(mut buf, 594, 77, "-", 1, fg, 0.96, false)
-        fill_rect(mut buf, 608, 74, 14, 13, 0x1B181F, if gu_hover { 0.98 } else { 0.85 })
-        draw_border(mut buf, 608, 74, 14, 13, border_col, 0.90)
-        draw_text(mut buf, 612, 77, "+", 1, fg, 0.96, false)
+        draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + 48, g_line, 1, fg, 0.96, false)
+        let gd_hover = hover_x >= dr.x + 206 && hover_x < dr.x + 220 && hover_y >= dr.y + 44 && hover_y < dr.y + 57
+        let gu_hover = hover_x >= dr.x + 224 && hover_x < dr.x + 238 && hover_y >= dr.y + 44 && hover_y < dr.y + 57
+        fill_rect_hud(mut buf, vw, vh, dr.x + 206, dr.y + 44, 14, 13, 0x1B181F, if gd_hover { 0.98 } else { 0.85 })
+        draw_border_hud(mut buf, vw, vh, dr.x + 206, dr.y + 44, 14, 13, border_col, 0.90)
+        draw_text_hud(mut buf, vw, vh, dr.x + 210, dr.y + 47, "-", 1, fg, 0.96, false)
+        fill_rect_hud(mut buf, vw, vh, dr.x + 224, dr.y + 44, 14, 13, 0x1B181F, if gu_hover { 0.98 } else { 0.85 })
+        draw_border_hud(mut buf, vw, vh, dr.x + 224, dr.y + 44, 14, 13, border_col, 0.90)
+        draw_text_hud(mut buf, vw, vh, dr.x + 228, dr.y + 47, "+", 1, fg, 0.96, false)
         let goal_pct = if goal_secs > 0 { today_secs.to_f64() / goal_secs.to_f64() } else { 0.0 }
-        draw_progress_bar(mut buf, DRAWER_IX, 90, DRAWER_IW, 3, goal_pct, accent)
+        draw_progress_bar_hud(mut buf, vw, vh, dr.ix, dr.y + 60, dr.iw, 3, goal_pct, accent)
 
-        fill_rect(mut buf, DRAWER_IX, 95, DRAWER_IW, 1, border_col, 0.95)
+        fill_rect_hud(mut buf, vw, vh, dr.ix, dr.y + 65, dr.iw, 1, border_col, 0.95)
 
-        draw_text(mut buf, DRAWER_IX, 101, if is_tr { "DERSLER" } else { "SUBJECTS" }, 1, dim, 0.92, false)
+        draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + 71, if is_tr { "DERSLER" } else { "SUBJECTS" }, 1, dim, 0.92, false)
         let add_s_lbl = if adding_subject {
             if is_tr { "VAZGEC" } else { "CANCEL" }
         } else {
             if is_tr { "+ EKLE" } else { "+ ADD" }
         }
-        let sa_hover = hover_x >= 544 && hover_x < 588 && hover_y >= 98 && hover_y < 111
-        fill_rect(mut buf, 544, 98, 44, 13, if adding_subject { accent } else { 0x1B181F }, if adding_subject { 0.34 } else if sa_hover { 0.98 } else { 0.82 })
-        draw_border(mut buf, 544, 98, 44, 13, if adding_subject { accent } else { border_col }, 0.90)
-        draw_text(mut buf, 544 + (44 - text_width(add_s_lbl, 1)) / 2, 101, add_s_lbl, 1, fg, 0.95, false)
+        let sa_hover = hover_x >= dr.x + 160 && hover_x < dr.x + 204 && hover_y >= dr.y + 68 && hover_y < dr.y + 81
+        fill_rect_hud(mut buf, vw, vh, dr.x + 160, dr.y + 68, 44, 13, if adding_subject { accent } else { 0x1B181F }, if adding_subject { 0.34 } else if sa_hover { 0.98 } else { 0.82 })
+        draw_border_hud(mut buf, vw, vh, dr.x + 160, dr.y + 68, 44, 13, if adding_subject { accent } else { border_col }, 0.90)
+        draw_text_hud(mut buf, vw, vh, dr.x + 160 + (44 - text_width(add_s_lbl, 1)) / 2, dr.y + 71, add_s_lbl, 1, fg, 0.95, false)
 
         let can_del = journal.subjects.len() > 1
-        let sd_hover = can_del && hover_x >= 592 && hover_x < 622 && hover_y >= 98 && hover_y < 111
-        fill_rect(mut buf, 592, 98, 30, 13, 0x1B181F, if sd_hover { 0.98 } else { 0.82 })
-        draw_border(mut buf, 592, 98, 30, 13, if sd_hover { 0xC93B2B } else { border_col }, 0.90)
+        let sd_hover = can_del && hover_x >= dr.x + 208 && hover_x < dr.x + 238 && hover_y >= dr.y + 68 && hover_y < dr.y + 81
+        fill_rect_hud(mut buf, vw, vh, dr.x + 208, dr.y + 68, 30, 13, 0x1B181F, if sd_hover { 0.98 } else { 0.82 })
+        draw_border_hud(mut buf, vw, vh, dr.x + 208, dr.y + 68, 30, 13, if sd_hover { 0xC93B2B } else { border_col }, 0.90)
         let del_s_lbl = if is_tr { "SIL" } else { "DEL" }
-        draw_text(mut buf, 592 + (30 - text_width(del_s_lbl, 1)) / 2, 101, del_s_lbl, 1, if can_del { fg } else { dim }, if can_del { 0.95 } else { 0.45 }, false)
+        draw_text_hud(mut buf, vw, vh, dr.x + 208 + (30 - text_width(del_s_lbl, 1)) / 2, dr.y + 71, del_s_lbl, 1, if can_del { fg } else { dim }, if can_del { 0.95 } else { 0.45 }, false)
 
         let n_subj = journal.subjects.len()
         let active_s = if n_subj > 0 { journal.subject_idx % n_subj } else { 0 }
         let r1_n: u64 = if n_subj > 4 { 4 } else { n_subj }
         for s in 0..r1_n {
-            let sx = DRAWER_IX + s.to_i64() * 58
-            let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= 114 && hover_y < 129
-            draw_subject_chip(mut buf, sx, 114, journal.subjects[s], s == active_s, hov, fg, dim)
+            let sx = dr.ix + s.to_i64() * 58
+            let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= dr.y + 84 && hover_y < dr.y + 99
+            draw_subject_chip_hud(mut buf, vw, vh, sx, dr.y + 84, journal.subjects[s], s == active_s, hov, fg, dim)
         }
 
         if adding_subject {
-            fill_rect(mut buf, DRAWER_IX, 133, 180, 16, 0x1B181F, 0.96)
-            draw_border(mut buf, DRAWER_IX, 133, 180, 16, accent, 0.90)
+            fill_rect_hud(mut buf, vw, vh, dr.ix, dr.y + 103, 180, 16, 0x1B181F, 0.96)
+            draw_border_hud(mut buf, vw, vh, dr.ix, dr.y + 103, 180, 16, accent, 0.90)
             let s_txt = if subject_draft.len() > 0 {
                 "${subject_draft}_"
             } else {
                 if is_tr { "DERS ADI (MAX 7)_" } else { "NAME (MAX 7)_" }
             }
-            draw_text(mut buf, DRAWER_IX + 5, 138, s_txt, 1, if subject_draft.len() > 0 { fg } else { dim }, 0.96, false)
-            let ok_hover = hover_x >= DRAWER_IX + 184 && hover_x < DRAWER_IX + 228 && hover_y >= 133 && hover_y < 149
-            fill_rect(mut buf, DRAWER_IX + 184, 133, 44, 16, accent, if ok_hover { 0.50 } else { 0.30 })
-            draw_border(mut buf, DRAWER_IX + 184, 133, 44, 16, accent, 0.90)
-            draw_text(mut buf, DRAWER_IX + 184 + (44 - text_width("OK", 1)) / 2, 138, "OK", 1, fg, 0.98, false)
+            draw_text_hud(mut buf, vw, vh, dr.ix + 5, dr.y + 108, s_txt, 1, if subject_draft.len() > 0 { fg } else { dim }, 0.96, false)
+            let ok_hover = hover_x >= dr.ix + 184 && hover_x < dr.ix + 228 && hover_y >= dr.y + 103 && hover_y < dr.y + 119
+            fill_rect_hud(mut buf, vw, vh, dr.ix + 184, dr.y + 103, 44, 16, accent, if ok_hover { 0.50 } else { 0.30 })
+            draw_border_hud(mut buf, vw, vh, dr.ix + 184, dr.y + 103, 44, 16, accent, 0.90)
+            draw_text_hud(mut buf, vw, vh, dr.ix + 184 + (44 - text_width("OK", 1)) / 2, dr.y + 108, "OK", 1, fg, 0.98, false)
         } else if n_subj > 4 {
             let r2_n: u64 = if n_subj > MAX_SUBJECTS { MAX_SUBJECTS } else { n_subj }
             for s in 4..r2_n {
                 let col = (s - 4).to_i64()
-                let sx = DRAWER_IX + col * 58
-                let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= 133 && hover_y < 148
-                draw_subject_chip(mut buf, sx, 133, journal.subjects[s], s == active_s, hov, fg, dim)
+                let sx = dr.ix + col * 58
+                let hov = hover_x >= sx && hover_x < sx + 54 && hover_y >= dr.y + 103 && hover_y < dr.y + 118
+                draw_subject_chip_hud(mut buf, vw, vh, sx, dr.y + 103, journal.subjects[s], s == active_s, hov, fg, dim)
             }
         }
 
         let extra = subjects_extra_h(journal, adding_subject)
-        let div_y = 132 + extra
-        let body_y = 156 + extra
-        fill_rect(mut buf, DRAWER_IX, div_y, DRAWER_IW, 1, border_col, 0.95)
+        let div_y = dr.y + 102 + extra
+        let body_y = dr.y + 126 + extra
+        fill_rect_hud(mut buf, vw, vh, dr.ix, div_y, dr.iw, 1, border_col, 0.95)
 
         for i in 0..boxes.len() {
             let b = boxes[i]
@@ -718,16 +865,16 @@ pub fn draw_hud(
                 let is_hover = inside(b, hover_x, hover_y)
                 let tw = text_width(b.label, 1)
                 let tx = b.x + (b.w - tw) / 2
-                draw_text(mut buf, tx, b.y + 4, b.label, 1, if active || is_hover { fg } else { dim }, 0.96, false)
+                draw_text_hud(mut buf, vw, vh, tx, b.y + 4, b.label, 1, if active || is_hover { fg } else { dim }, 0.96, false)
                 if active {
-                    fill_rect(mut buf, tx, b.y + 13, tw, 1, accent, 0.96)
+                    fill_rect_hud(mut buf, vw, vh, tx, b.y + 13, tw, 1, accent, 0.96)
                 }
             }
         }
 
         if journal_tab == 0 {
-            fill_rect(mut buf, DRAWER_IX, body_y, 180, 18, 0x1B181F, 0.94)
-            draw_border(mut buf, DRAWER_IX, body_y, 180, 18, if task_typing { accent } else { border_col }, 0.95)
+            fill_rect_hud(mut buf, vw, vh, dr.ix, body_y, 180, 18, 0x1B181F, 0.94)
+            draw_border_hud(mut buf, vw, vh, dr.ix, body_y, 180, 18, if task_typing { accent } else { border_col }, 0.95)
             let show_txt = if task_draft.len() > 0 {
                 if task_typing { "${task_draft}_" } else { task_draft }
             } else if task_typing {
@@ -736,46 +883,49 @@ pub fn draw_hud(
                 if is_tr { "GOREV YAZ..." } else { "TYPE TASK..." }
             }
             let in_col = if task_draft.len() > 0 || task_typing { fg } else { dim }
-            draw_text(mut buf, DRAWER_IX + 5, body_y + 6, show_txt, 1, in_col, 0.94, false)
+            draw_text_hud(mut buf, vw, vh, dr.ix + 5, body_y + 6, show_txt, 1, in_col, 0.94, false)
 
-            let add_hover = hover_x >= DRAWER_IX + 184 && hover_x < DRAWER_IX + 228 && hover_y >= body_y && hover_y < body_y + 18
-            fill_rect(mut buf, DRAWER_IX + 184, body_y, 44, 18, accent, if add_hover { 0.48 } else { 0.28 })
-            draw_border(mut buf, DRAWER_IX + 184, body_y, 44, 18, accent, 0.88)
+            let add_hover = hover_x >= dr.ix + 184 && hover_x < dr.ix + 228 && hover_y >= body_y && hover_y < body_y + 18
+            fill_rect_hud(mut buf, vw, vh, dr.ix + 184, body_y, 44, 18, accent, if add_hover { 0.48 } else { 0.28 })
+            draw_border_hud(mut buf, vw, vh, dr.ix + 184, body_y, 44, 18, accent, 0.88)
             let add_lbl = if is_tr { "EKLE" } else { "ADD" }
-            draw_text(mut buf, DRAWER_IX + 184 + (44 - text_width(add_lbl, 1)) / 2, body_y + 6, add_lbl, 1, fg, 0.98, false)
+            draw_text_hud(mut buf, vw, vh, dr.ix + 184 + (44 - text_width(add_lbl, 1)) / 2, body_y + 6, add_lbl, 1, fg, 0.98, false)
 
+            let cap = task_row_cap(dr, body_y, extra)
             if journal.tasks.len() == 0 {
-                draw_text(mut buf, DRAWER_IX, body_y + 30, if is_tr { "YAZMAK ICIN KUTUYA TIKLA." } else { "CLICK BOX OR PRESS N TO ADD." }, 1, dim, 0.85, false)
+                if body_y + 37 <= dr.y + dr.h {
+                    draw_text_hud(mut buf, vw, vh, dr.ix, body_y + 30, if is_tr { "YAZMAK ICIN KUTUYA TIKLA." } else { "CLICK BOX OR PRESS N TO ADD." }, 1, dim, 0.85, false)
+                }
             } else {
-                let cap: u64 = if extra > 0 { 6 } else { 7 }
                 let max_show: u64 = if journal.tasks.len() > cap { cap } else { journal.tasks.len() }
                 for i in 0..max_show {
                     let t = journal.tasks[i]
                     let ry = body_y + 23 + i.to_i64() * 20
-                    let r_hover = hover_x >= DRAWER_IX && hover_x < 590 && hover_y >= ry && hover_y < ry + 16
-                    fill_rect(mut buf, DRAWER_IX, ry + 2, 11, 11, if t.done { accent } else { 0x1B181F }, if t.done { 0.92 } else { 0.92 })
-                    draw_border(mut buf, DRAWER_IX, ry + 2, 11, 11, if t.done { accent } else { border_col }, 0.95)
+                    let r_hover = hover_x >= dr.ix && hover_x < dr.x + 206 && hover_y >= ry && hover_y < ry + 16
+                    fill_rect_hud(mut buf, vw, vh, dr.ix, ry + 2, 11, 11, if t.done { accent } else { 0x1B181F }, 0.92)
+                    draw_border_hud(mut buf, vw, vh, dr.ix, ry + 2, 11, 11, if t.done { accent } else { border_col }, 0.95)
                     if t.done {
-                        fill_rect(mut buf, DRAWER_IX + 3, ry + 5, 5, 5, bg_base, 0.98)
+                        fill_rect_hud(mut buf, vw, vh, dr.ix + 3, ry + 5, 5, 5, bg_base, 0.98)
                     }
                     let t_col = if t.done { dim } else if r_hover { fg } else { fg }
-                    draw_text(mut buf, DRAWER_IX + 17, ry + 4, t.title, 1, t_col, if t.done { 0.65 } else { 0.96 }, false)
+                    draw_text_hud(mut buf, vw, vh, dr.ix + 17, ry + 4, t.title, 1, t_col, if t.done { 0.65 } else { 0.96 }, false)
                     if t.done {
-                        fill_rect(mut buf, DRAWER_IX + 17, ry + 7, text_width(t.title, 1), 1, dim, 0.78)
+                        fill_rect_hud(mut buf, vw, vh, dr.ix + 17, ry + 7, text_width(t.title, 1), 1, dim, 0.78)
                     }
-                    let d_hover = hover_x >= 606 && hover_x < 622 && hover_y >= ry + 1 && hover_y < ry + 15
-                    draw_text(mut buf, 611, ry + 4, "X", 1, if d_hover { 0xD97D75 } else { dim }, 0.88, false)
-                    fill_rect(mut buf, DRAWER_IX, ry + 17, DRAWER_IW, 1, border_col, 0.65)
+                    let d_hover = hover_x >= dr.x + 222 && hover_x < dr.x + 238 && hover_y >= ry + 1 && hover_y < ry + 15
+                    draw_text_hud(mut buf, vw, vh, dr.x + 227, ry + 4, "X", 1, if d_hover { 0xD97D75 } else { dim }, 0.88, false)
+                    fill_rect_hud(mut buf, vw, vh, dr.ix, ry + 17, dr.iw, 1, border_col, 0.65)
                 }
             }
 
-            if journal_has_done_tasks(journal) {
+            if journal_has_done_tasks(journal) && dr.h >= 190 {
+                let cy = dr.y + dr.h - 23
                 let clr_lbl = if is_tr { "TEMIZLE" } else { "CLEAR DONE" }
                 let cw = text_width(clr_lbl, 1) + 10
-                let c_hover = hover_x >= DRAWER_IX && hover_x < DRAWER_IX + cw && hover_y >= 329 && hover_y < 344
-                fill_rect(mut buf, DRAWER_IX, 329, cw, 15, 0x1B181F, if c_hover { 0.98 } else { 0.82 })
-                draw_border(mut buf, DRAWER_IX, 329, cw, 15, border_col, 0.90)
-                draw_text(mut buf, DRAWER_IX + 5, 333, clr_lbl, 1, if c_hover { fg } else { dim }, 0.94, false)
+                let c_hover = hover_x >= dr.ix && hover_x < dr.ix + cw && hover_y >= cy && hover_y < cy + 15
+                fill_rect_hud(mut buf, vw, vh, dr.ix, cy, cw, 15, 0x1B181F, if c_hover { 0.98 } else { 0.82 })
+                draw_border_hud(mut buf, vw, vh, dr.ix, cy, cw, 15, border_col, 0.90)
+                draw_text_hud(mut buf, vw, vh, dr.ix + 5, cy + 4, clr_lbl, 1, if c_hover { fg } else { dim }, 0.94, false)
             }
         } else if journal_tab == 1 {
             let sum_line = if is_tr {
@@ -783,14 +933,14 @@ pub fn draw_hud(
             } else {
                 "TOTAL: ${format_duration_short(journal.total_focus_secs, false)}  SESS: ${journal.sessions_count}"
             }
-            draw_text(mut buf, DRAWER_IX, body_y + 2, sum_line, 1, fg, 0.94, false)
+            draw_text_hud(mut buf, vw, vh, dr.ix, body_y + 2, sum_line, 1, fg, 0.94, false)
 
             let strip_y = body_y + 15
-            draw_text(mut buf, DRAWER_IX, strip_y + 1, if is_tr { "14G" } else { "14D" }, 1, dim, 0.90, false)
+            draw_text_hud(mut buf, vw, vh, dr.ix, strip_y + 1, if is_tr { "14G" } else { "14D" }, 1, dim, 0.90, false)
             for d in 0..14u64 {
                 let days_ago = 13 - d
                 let d_secs = journal_day_secs_ago(journal, today_ymd, days_ago) + (if days_ago == 0 { live_secs } else { 0 })
-                let sx = DRAWER_IX + 26 + d.to_i64() * 14
+                let sx = dr.ix + 26 + d.to_i64() * 14
                 let cell_a: f64 = if d_secs == 0 {
                     0.85
                 } else if d_secs < 1800 {
@@ -801,103 +951,111 @@ pub fn draw_hud(
                     0.96
                 }
                 let cell_col: u32 = if d_secs == 0 { 0x1B181F } else { accent }
-                fill_rect(mut buf, sx, strip_y, 12, 8, cell_col, cell_a)
-                draw_border(mut buf, sx, strip_y, 12, 8, if d == 13 { fg } else { border_col }, if d == 13 { 0.55 } else { 0.90 })
+                fill_rect_hud(mut buf, vw, vh, sx, strip_y, 12, 8, cell_col, cell_a)
+                draw_border_hud(mut buf, vw, vh, sx, strip_y, 12, 8, if d == 13 { fg } else { border_col }, if d == 13 { 0.55 } else { 0.90 })
                 if d_secs >= goal_secs && goal_secs > 0 {
-                    fill_rect(mut buf, sx + 1, strip_y + 1, 10, 1, w.accent_alt, 0.92)
+                    fill_rect_hud(mut buf, vw, vh, sx + 1, strip_y + 1, 10, 1, w.accent_alt, 0.92)
                 }
             }
-            fill_rect(mut buf, DRAWER_IX, body_y + 28, DRAWER_IW, 1, border_col, 0.90)
+            fill_rect_hud(mut buf, vw, vh, dr.ix, body_y + 28, dr.iw, 1, border_col, 0.90)
 
             let list_y0 = body_y + 34
+            let cap = session_row_cap(dr, body_y, extra)
             if journal.history.len() == 0 {
-                draw_text(mut buf, DRAWER_IX, list_y0 + 12, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.85, false)
+                if list_y0 + 19 <= dr.y + dr.h {
+                    draw_text_hud(mut buf, vw, vh, dr.ix, list_y0 + 12, if is_tr { "HENUZ OTURUM KAYDI YOK." } else { "NO COMPLETED SESSIONS YET." }, 1, dim, 0.85, false)
+                }
             } else {
                 let n = journal.history.len()
-                let cap: u64 = if extra > 0 { 6 } else { 7 }
                 let show_n: u64 = if n > cap { cap } else { n }
                 for k in 0..show_n {
                     let s = journal.history[n - 1 - k]
                     let ry = list_y0 + k.to_i64() * 19
                     let scol = s.subj_color
-                    fill_rect(mut buf, DRAWER_IX, ry + 5, 4, 4, scol, 0.98)
-                    draw_text(mut buf, DRAWER_IX + 9, ry + 3, s.subj_name, 1, fg, 0.94, false)
-                    draw_text(mut buf, DRAWER_IX + 56, ry + 3, mode_label(s.mode), 1, dim, 0.90, false)
+                    fill_rect_hud(mut buf, vw, vh, dr.ix, ry + 5, 4, 4, scol, 0.98)
+                    draw_text_hud(mut buf, vw, vh, dr.ix + 9, ry + 3, s.subj_name, 1, fg, 0.94, false)
+                    draw_text_hud(mut buf, vw, vh, dr.ix + 56, ry + 3, mode_label(s.mode), 1, dim, 0.90, false)
                     let dur_lbl = format_duration_short(s.duration_secs, is_tr)
-                    draw_text(mut buf, DRAWER_IX + 104, ry + 3, dur_lbl, 1, fg, 0.92, false)
+                    draw_text_hud(mut buf, vw, vh, dr.ix + 104, ry + 3, dur_lbl, 1, fg, 0.92, false)
                     let pur_lbl = if is_tr { "%${s.purity}" } else { "${s.purity}%" }
-                    draw_text(mut buf, DRAWER_IX + DRAWER_IW - text_width(pur_lbl, 1), ry + 3, pur_lbl, 1, scol, 0.92, false)
-                    fill_rect(mut buf, DRAWER_IX, ry + 15, DRAWER_IW, 1, border_col, 0.65)
+                    draw_text_hud(mut buf, vw, vh, dr.ix + dr.iw - text_width(pur_lbl, 1), ry + 3, pur_lbl, 1, scol, 0.92, false)
+                    fill_rect_hud(mut buf, vw, vh, dr.ix, ry + 15, dr.iw, 1, border_col, 0.65)
                 }
             }
         } else {
-            draw_text(mut buf, DRAWER_IX, body_y + 4, if is_tr { "4 KANAL MIKSER" } else { "4-CH MIXER" }, 1, fg, 0.94, false)
-            let p_hover = hover_x >= 540 && hover_x < 582 && hover_y >= body_y && hover_y < body_y + 14
-            fill_rect(mut buf, 540, body_y, 42, 14, 0x1B181F, if p_hover { 0.98 } else { 0.85 })
-            draw_border(mut buf, 540, body_y, 42, 14, border_col, 0.90)
+            draw_text_hud(mut buf, vw, vh, dr.ix, body_y + 4, if is_tr { "4 KANAL MIKSER" } else { "4-CH MIXER" }, 1, fg, 0.94, false)
+            let p_hover = hover_x >= dr.x + 156 && hover_x < dr.x + 198 && hover_y >= body_y && hover_y < body_y + 14
+            fill_rect_hud(mut buf, vw, vh, dr.x + 156, body_y, 42, 14, 0x1B181F, if p_hover { 0.98 } else { 0.85 })
+            draw_border_hud(mut buf, vw, vh, dr.x + 156, body_y, 42, 14, border_col, 0.90)
             let preset_lbl = if is_tr { "DUNYA" } else { "WORLD" }
-            draw_text(mut buf, 540 + (42 - text_width(preset_lbl, 1)) / 2, body_y + 4, preset_lbl, 1, fg, 0.95, false)
+            draw_text_hud(mut buf, vw, vh, dr.x + 156 + (42 - text_width(preset_lbl, 1)) / 2, body_y + 4, preset_lbl, 1, fg, 0.95, false)
 
-            let m_hover = hover_x >= 586 && hover_x < 622 && hover_y >= body_y && hover_y < body_y + 14
-            fill_rect(mut buf, 586, body_y, 36, 14, if muted { 0x8C322A } else { accent }, if m_hover { 0.55 } else { 0.34 })
-            draw_border(mut buf, 586, body_y, 36, 14, if muted { 0x8C322A } else { accent }, 0.90)
+            let m_hover = hover_x >= dr.x + 202 && hover_x < dr.x + 238 && hover_y >= body_y && hover_y < body_y + 14
+            fill_rect_hud(mut buf, vw, vh, dr.x + 202, body_y, 36, 14, if muted { 0x8C322A } else { accent }, if m_hover { 0.55 } else { 0.34 })
+            draw_border_hud(mut buf, vw, vh, dr.x + 202, body_y, 36, 14, if muted { 0x8C322A } else { accent }, 0.90)
             let m_lbl = if muted {
                 if is_tr { "KAPALI" } else { "OFF" }
             } else {
                 if is_tr { "ACIK" } else { "ON" }
             }
-            draw_text(mut buf, 586 + (36 - text_width(m_lbl, 1)) / 2, body_y + 4, m_lbl, 1, fg, 0.96, false)
+            draw_text_hud(mut buf, vw, vh, dr.x + 202 + (36 - text_width(m_lbl, 1)) / 2, body_y + 4, m_lbl, 1, fg, 0.96, false)
 
-            let ch_step: i64 = if extra > 0 { 25 } else { 28 }
+            let ch_step = mixer_ch_step(dr, extra)
             let ch_y0 = body_y + 21
             for c in 0..4u64 {
                 let ry = ch_y0 + c.to_i64() * ch_step
-                let lvl: f64 = if c == 0 { mix_c.to_f64() }
-                    else if c == 1 { mix_r.to_f64() }
-                    else if c == 2 { mix_w.to_f64() }
-                    else { mix_b.to_f64() }
-                let active = lvl > 0.01 && !muted
-                draw_text(mut buf, DRAWER_IX, ry + 4, ch_label(c, is_tr), 1, if active { fg } else { dim }, 0.94, false)
+                if ry + 14 <= dr.y + dr.h - 6 {
+                    let lvl: f64 = if c == 0 { mix_c.to_f64() }
+                        else if c == 1 { mix_r.to_f64() }
+                        else if c == 2 { mix_w.to_f64() }
+                        else { mix_b.to_f64() }
+                    let active = lvl > 0.01 && !muted
+                    draw_text_hud(mut buf, vw, vh, dr.ix, ry + 4, ch_label(c, is_tr), 1, if active { fg } else { dim }, 0.94, false)
 
-                let cd_hover = hover_x >= 486 && hover_x < 500 && hover_y >= ry && hover_y < ry + 14
-                let cu_hover = hover_x >= 606 && hover_x < 620 && hover_y >= ry && hover_y < ry + 14
-                fill_rect(mut buf, 486, ry, 14, 14, 0x1B181F, if cd_hover { 0.98 } else { 0.85 })
-                draw_border(mut buf, 486, ry, 14, 14, border_col, 0.90)
-                draw_text(mut buf, 490, ry + 3, "-", 1, fg, 0.96, false)
+                    let cd_hover = hover_x >= dr.x + 102 && hover_x < dr.x + 116 && hover_y >= ry && hover_y < ry + 14
+                    let cu_hover = hover_x >= dr.x + 222 && hover_x < dr.x + 236 && hover_y >= ry && hover_y < ry + 14
+                    fill_rect_hud(mut buf, vw, vh, dr.x + 102, ry, 14, 14, 0x1B181F, if cd_hover { 0.98 } else { 0.85 })
+                    draw_border_hud(mut buf, vw, vh, dr.x + 102, ry, 14, 14, border_col, 0.90)
+                    draw_text_hud(mut buf, vw, vh, dr.x + 106, ry + 3, "-", 1, fg, 0.96, false)
 
-                let filled_segs = (clamp_f64(lvl, 0.0, 1.0) * 10.0 + 0.05).to_i64()
-                for seg in 0..10i64 {
-                    let sx = 505 + seg * 10
-                    let on = seg < filled_segs
-                    fill_rect(mut buf, sx, ry + 3, 7, 8, if on { if muted { dim } else { accent } } else { 0x1B181F }, if on { 0.92 } else { 0.92 })
+                    let filled_segs = (clamp_f64(lvl, 0.0, 1.0) * 10.0 + 0.05).to_i64()
+                    for seg in 0..10i64 {
+                        let sx = dr.x + 121 + seg * 10
+                        let on = seg < filled_segs
+                        fill_rect_hud(mut buf, vw, vh, sx, ry + 3, 7, 8, if on { if muted { dim } else { accent } } else { 0x1B181F }, 0.92)
+                    }
+
+                    fill_rect_hud(mut buf, vw, vh, dr.x + 222, ry, 14, 14, 0x1B181F, if cu_hover { 0.98 } else { 0.85 })
+                    draw_border_hud(mut buf, vw, vh, dr.x + 222, ry, 14, 14, border_col, 0.90)
+                    draw_text_hud(mut buf, vw, vh, dr.x + 226, ry + 3, "+", 1, fg, 0.96, false)
                 }
-
-                fill_rect(mut buf, 606, ry, 14, 14, 0x1B181F, if cu_hover { 0.98 } else { 0.85 })
-                draw_border(mut buf, 606, ry, 14, 14, border_col, 0.90)
-                draw_text(mut buf, 610, ry + 3, "+", 1, fg, 0.96, false)
             }
 
-            fill_rect(mut buf, DRAWER_IX, 293, DRAWER_IW, 1, border_col, 0.95)
-            let mv_line = if muted {
-                if is_tr { "ANA SES: KAPALI ($volume_pct%)" } else { "MASTER: MUTED ($volume_pct%)" }
-            } else {
-                if is_tr { "ANA SES: %$volume_pct" } else { "MASTER: $volume_pct%" }
-            }
-            draw_text(mut buf, DRAWER_IX, 300, mv_line, 1, fg, 0.92, false)
-            if is_tr {
-                draw_text(mut buf, DRAWER_IX, 315, "BOSLUK: BASLAT  E: EKO  H: GIZLE", 1, dim, 0.85, false)
-                draw_text(mut buf, DRAWER_IX, 327, "J: GUNLUK  N: GOREV  F: TAM EKRAN", 1, dim, 0.85, false)
-            } else {
-                draw_text(mut buf, DRAWER_IX, 315, "SPACE: RUN  E: ECO  H: HIDE HUD", 1, dim, 0.85, false)
-                draw_text(mut buf, DRAWER_IX, 327, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.85, false)
+            let foot_div_y = dr.y + dr.h - 59
+            if foot_div_y >= ch_y0 + 3 * ch_step + 18 {
+                fill_rect_hud(mut buf, vw, vh, dr.ix, foot_div_y, dr.iw, 1, border_col, 0.95)
+                let mv_line = if muted {
+                    if is_tr { "ANA SES: KAPALI ($volume_pct%)" } else { "MASTER: MUTED ($volume_pct%)" }
+                } else {
+                    if is_tr { "ANA SES: %$volume_pct" } else { "MASTER: $volume_pct%" }
+                }
+                draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + dr.h - 52, mv_line, 1, fg, 0.92, false)
+                if is_tr {
+                    draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + dr.h - 37, "BOSLUK: BASLAT  E: EKO  H: GIZLE", 1, dim, 0.85, false)
+                    draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + dr.h - 25, "J: GUNLUK  N: GOREV  F: TAM EKRAN", 1, dim, 0.85, false)
+                } else {
+                    draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + dr.h - 37, "SPACE: RUN  E: ECO  H: HIDE HUD", 1, dim, 0.85, false)
+                    draw_text_hud(mut buf, vw, vh, dr.ix, dr.y + dr.h - 25, "J: JOURNAL  N: TASK  F: FULL", 1, dim, 0.85, false)
+                }
             }
         }
     }
 
     if tutorial_open && !afk_prompt_open {
-        let t_boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, true, tutorial_step, false)
-        fill_rect(mut buf, 0, 0, SCENE_W.to_i64(), SCENE_H.to_i64(), 0x0A090C, 0.56)
-        draw_panel(mut buf, TUT_X, TUT_Y, TUT_W, TUT_H, bg_base, 0.96, border_col, 0.98)
+        let (tut_x, tut_y) = tut_origin_vp(vw, vh)
+        let t_boxes = build_hud_boxes_vp(vw, vh, timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, true, tutorial_step, false)
+        fill_rect_hud(mut buf, vw, vh, 0, 0, vw, vh, 0x0A090C, 0.56)
+        draw_panel_hud(mut buf, vw, vh, tut_x, tut_y, TUT_W, TUT_H, bg_base, 0.96, border_col, 0.98)
 
         let step_num = tutorial_step + 1
         let title = if tutorial_step == 0 {
@@ -907,99 +1065,100 @@ pub fn draw_hud(
         } else {
             if is_tr { "DUNYALAR VE SES" } else { "WORLDS AND AUDIO" }
         }
-        draw_text(mut buf, TUT_X + 16, TUT_Y + 14, title, 1, fg, 0.98, false)
+        draw_text_hud(mut buf, vw, vh, tut_x + 16, tut_y + 14, title, 1, fg, 0.98, false)
         let cnt_lbl = "$step_num/3"
-        draw_text(mut buf, TUT_X + TUT_W - 16 - text_width(cnt_lbl, 1), TUT_Y + 14, cnt_lbl, 1, accent, 0.96, false)
+        draw_text_hud(mut buf, vw, vh, tut_x + TUT_W - 16 - text_width(cnt_lbl, 1), tut_y + 14, cnt_lbl, 1, accent, 0.96, false)
 
         for seg in 0..3u64 {
-            let sx = TUT_X + 16 + seg.to_i64() * 114
-            fill_rect(mut buf, sx, TUT_Y + 26, 108, 2, if seg <= tutorial_step { accent } else { 0x2E2933 }, 0.96)
+            let sx = tut_x + 16 + seg.to_i64() * 114
+            fill_rect_hud(mut buf, vw, vh, sx, tut_y + 26, 108, 2, if seg <= tutorial_step { accent } else { 0x2E2933 }, 0.96)
         }
 
-        let lx = TUT_X + 16
-        let rx = TUT_X + 190
-        let ly = TUT_Y + 42
+        let lx = tut_x + 16
+        let rx = tut_x + 190
+        let ly = tut_y + 42
 
         if tutorial_step == 0 {
             if is_tr {
-                draw_text(mut buf, lx, ly, "PIKSEL SANATLI SESSIZ ODAK ZAMANLAYICISI.", 1, fg, 0.95, false)
-                draw_text(mut buf, lx, ly + 16, "FLOWMODORO (FLOW) VE POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
-                draw_text(mut buf, lx, ly + 29, "ASIM KORUMASI (+MM:SS) ILE BOLUNMEDEN CALIS.", 1, dim, 0.92, false)
-                draw_text(mut buf, lx, ly + 50, "CALISMA GUNLUGU: J   GOREV EKLE: N", 1, w.accent_alt, 0.94, false)
-                draw_text(mut buf, lx, ly + 68, "BASLAMAK ICIN SPACE TUSUNA BAS.", 1, fg, 0.92, false)
-                draw_text(mut buf, lx, ly + 81, "KONTROLLER KENDILIGINDEN GIZLENIR.", 1, dim, 0.88, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "PIKSEL SANATLI SESSIZ ODAK ZAMANLAYICISI.", 1, fg, 0.95, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 16, "FLOWMODORO (FLOW) VE POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 29, "ASIM KORUMASI (+MM:SS) ILE BOLUNMEDEN CALIS.", 1, dim, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 50, "CALISMA GUNLUGU: J   GOREV EKLE: N", 1, w.accent_alt, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 68, "BASLAMAK ICIN SPACE TUSUNA BAS.", 1, fg, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 81, "KONTROLLER KENDILIGINDEN GIZLENIR.", 1, dim, 0.88, false)
             } else {
-                draw_text(mut buf, lx, ly, "A CALM PIXEL-ART FOCUS TIMER.", 1, fg, 0.95, false)
-                draw_text(mut buf, lx, ly + 16, "FLOWMODORO (FLOW) AND POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
-                draw_text(mut buf, lx, ly + 29, "WITH OVERFLOW (+MM:SS) SO FOCUS STAYS INTACT.", 1, dim, 0.92, false)
-                draw_text(mut buf, lx, ly + 50, "STUDY JOURNAL: J   ADD TASK: N", 1, w.accent_alt, 0.94, false)
-                draw_text(mut buf, lx, ly + 68, "PRESS SPACE TO START FOCUSING.", 1, fg, 0.92, false)
-                draw_text(mut buf, lx, ly + 81, "CONTROLS FADE OUT AUTOMATICALLY.", 1, dim, 0.88, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "A CALM PIXEL-ART FOCUS TIMER.", 1, fg, 0.95, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 16, "FLOWMODORO (FLOW) AND POMODORO (25/5 - 50/10)", 1, dim, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 29, "WITH OVERFLOW (+MM:SS) SO FOCUS STAYS INTACT.", 1, dim, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 50, "STUDY JOURNAL: J   ADD TASK: N", 1, w.accent_alt, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 68, "PRESS SPACE TO START FOCUSING.", 1, fg, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 81, "CONTROLS FADE OUT AUTOMATICALLY.", 1, dim, 0.88, false)
             }
         } else if tutorial_step == 1 {
             if is_tr {
-                draw_text(mut buf, lx, ly, "SPACE   BASLA / DUR", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 18, "TAB     MOD DEGISTIR", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 36, "B       MOLA BASLAT", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 54, "J / N   GUNLUK / GOREV", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 72, "D       DIKKAT DAGILDI", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "SPACE   BASLA / DUR", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 18, "TAB     MOD DEGISTIR", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 36, "B       MOLA BASLAT", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 54, "J / N   GUNLUK / GOREV", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 72, "D       DIKKAT DAGILDI", 1, fg, 0.94, false)
 
-                draw_text(mut buf, rx, ly, "M / +-  SES / SEVIYE", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 18, "E       EKO PIL MODU", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 36, "H       ARAYUZ GIZLE", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 54, "L / F   DIL / TAM EKRAN", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 72, "ESC / Q KAPAT / CIKIS", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly, "M / +-  SES / SEVIYE", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 18, "E       EKO PIL MODU", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 36, "H       ARAYUZ GIZLE", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 54, "L / F   DIL / TAM EKRAN", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 72, "ESC / Q KAPAT / CIKIS", 1, dim, 0.94, false)
             } else {
-                draw_text(mut buf, lx, ly, "SPACE   START / PAUSE", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 18, "TAB     CYCLE MODE", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 36, "B       START BREAK", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 54, "J / N   JOURNAL / TASK", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 72, "D       DISTRACTION", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "SPACE   START / PAUSE", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 18, "TAB     CYCLE MODE", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 36, "B       START BREAK", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 54, "J / N   JOURNAL / TASK", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 72, "D       DISTRACTION", 1, fg, 0.94, false)
 
-                draw_text(mut buf, rx, ly, "M / +-  MUTE / VOLUME", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 18, "E       ECO MODE", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 36, "H       HIDE HUD", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 54, "L / F   LANG / FULL", 1, dim, 0.94, false)
-                draw_text(mut buf, rx, ly + 72, "ESC / Q CLOSE / QUIT", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly, "M / +-  MUTE / VOLUME", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 18, "E       ECO MODE", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 36, "H       HIDE HUD", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 54, "L / F   LANG / FULL", 1, dim, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, rx, ly + 72, "ESC / Q CLOSE / QUIT", 1, dim, 0.94, false)
             }
         } else {
             if is_tr {
-                draw_text(mut buf, lx, ly, "DUNYA DEGISTIRMEK ICIN 1-7 TUSLARINA BAS:", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 17, "1 KAMP     2 KOPRU    3 TEPE     4 GECE", 1, w.accent_alt, 0.92, false)
-                draw_text(mut buf, lx, ly + 30, "5 KULUBE   6 HISAR    7 PERVAZ", 1, w.accent_alt, 0.92, false)
-                draw_text(mut buf, lx, ly + 51, "SES KAPALI BASLAR. M ILE AC VEYA", 1, dim, 0.90, false)
-                draw_text(mut buf, lx, ly + 64, "J - MIKSER ILE 4 KANALI KARISTIR.", 1, dim, 0.90, false)
-                draw_text(mut buf, lx, ly + 85, "BU REHBERI ? VEYA F1 ILE TEKRAR AC.", 1, fg, 0.88, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "DUNYA DEGISTIRMEK ICIN 1-7 TUSLARINA BAS:", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 17, "1 KAMP     2 KOPRU    3 TEPE     4 GECE", 1, w.accent_alt, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 30, "5 KULUBE   6 HISAR    7 PERVAZ", 1, w.accent_alt, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 51, "SES KAPALI BASLAR. M ILE AC VEYA", 1, dim, 0.90, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 64, "J - MIKSER ILE 4 KANALI KARISTIR.", 1, dim, 0.90, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 85, "BU REHBERI ? VEYA F1 ILE TEKRAR AC.", 1, fg, 0.88, false)
             } else {
-                draw_text(mut buf, lx, ly, "PRESS 1-7 OR CLICK TOP BAR TO SWITCH WORLDS:", 1, fg, 0.94, false)
-                draw_text(mut buf, lx, ly + 17, "1 CAMPFIRE 2 SAKURA   3 DUSK     4 MIDNIGHT", 1, w.accent_alt, 0.92, false)
-                draw_text(mut buf, lx, ly + 30, "5 PAYPHONE 6 SHIRO    7 ALCOVE", 1, w.accent_alt, 0.92, false)
-                draw_text(mut buf, lx, ly + 51, "AUDIO STARTS MUTED. PRESS M OR OPEN", 1, dim, 0.90, false)
-                draw_text(mut buf, lx, ly + 64, "J - MIXER TO BLEND AMBIENT STEMS.", 1, dim, 0.90, false)
-                draw_text(mut buf, lx, ly + 85, "REOPEN THIS GUIDE ANYTIME WITH ? OR F1.", 1, fg, 0.88, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly, "PRESS 1-7 OR CLICK TOP BAR TO SWITCH WORLDS:", 1, fg, 0.94, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 17, "1 CAMPFIRE 2 SAKURA   3 DUSK     4 MIDNIGHT", 1, w.accent_alt, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 30, "5 PAYPHONE 6 SHIRO    7 ALCOVE", 1, w.accent_alt, 0.92, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 51, "AUDIO STARTS MUTED. PRESS M OR OPEN", 1, dim, 0.90, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 64, "J - MIXER TO BLEND AMBIENT STEMS.", 1, dim, 0.90, false)
+                draw_text_hud(mut buf, vw, vh, lx, ly + 85, "REOPEN THIS GUIDE ANYTIME WITH ? OR F1.", 1, fg, 0.88, false)
             }
         }
 
-        fill_rect(mut buf, TUT_X + 14, TUT_Y + TUT_H - 36, TUT_W - 28, 1, border_col, 0.95)
+        fill_rect_hud(mut buf, vw, vh, tut_x + 14, tut_y + TUT_H - 36, TUT_W - 28, 1, border_col, 0.95)
         for i in 0..t_boxes.len() {
             let b = t_boxes[i]
             let is_hover = inside(b, hover_x, hover_y)
             let is_next = b.action == ACT_TUT_NEXT
             let tw = text_width(b.label, 1)
             let tx = b.x + (b.w - tw) / 2
-            draw_text(mut buf, tx, b.y + 4, b.label, 1, if is_next || is_hover { fg } else { dim }, 0.96, false)
+            draw_text_hud(mut buf, vw, vh, tx, b.y + 4, b.label, 1, if is_next || is_hover { fg } else { dim }, 0.96, false)
             if is_next {
-                fill_rect(mut buf, tx, b.y + 13, tw, 1, accent, 0.95)
+                fill_rect_hud(mut buf, vw, vh, tx, b.y + 13, tw, 1, accent, 0.95)
             } else if is_hover {
-                fill_rect(mut buf, tx, b.y + 13, tw, 1, fg, 0.60)
+                fill_rect_hud(mut buf, vw, vh, tx, b.y + 13, tw, 1, fg, 0.60)
             }
         }
     }
 
     if afk_prompt_open {
-        let a_boxes = build_hud_boxes(timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, false, 0, true)
-        fill_rect(mut buf, 0, 0, SCENE_W.to_i64(), SCENE_H.to_i64(), 0x0A090C, 0.62)
-        draw_panel(mut buf, AFK_X, AFK_Y, AFK_W, AFK_H, bg_base, 0.96, border_col, 0.98)
+        let (afk_x, afk_y) = afk_origin_vp(vw, vh)
+        let a_boxes = build_hud_boxes_vp(vw, vh, timer, journal, volume_pct, muted, is_tr, show_chrome, journal_open, journal_tab, adding_subject, hud_hidden, false, 0, true)
+        fill_rect_hud(mut buf, vw, vh, 0, 0, vw, vh, 0x0A090C, 0.62)
+        draw_panel_hud(mut buf, vw, vh, afk_x, afk_y, AFK_W, AFK_H, bg_base, 0.96, border_col, 0.98)
 
         let mins = afk_pending_ms / 60000
         let title = if is_tr {
@@ -1007,27 +1166,113 @@ pub fn draw_hud(
         } else {
             "IDLE DETECTED (${mins}M AWAY)"
         }
-        draw_text(mut buf, AFK_X + 16, AFK_Y + 14, title, 1, accent, 0.98, false)
-        fill_rect(mut buf, AFK_X + 16, AFK_Y + 27, AFK_W - 32, 1, border_col, 0.95)
+        draw_text_hud(mut buf, vw, vh, afk_x + 16, afk_y + 14, title, 1, accent, 0.98, false)
+        fill_rect_hud(mut buf, vw, vh, afk_x + 16, afk_y + 27, AFK_W - 32, 1, border_col, 0.95)
 
         if is_tr {
-            draw_text(mut buf, AFK_X + 16, AFK_Y + 38, "ZAMANLAYICI XP KORUMAK ICIN DURDURULDU.", 1, fg, 0.94, false)
-            draw_text(mut buf, AFK_X + 16, AFK_Y + 52, "BU SURE SILINSIN MI YOKSA KORUNSUN MU?", 1, dim, 0.90, false)
+            draw_text_hud(mut buf, vw, vh, afk_x + 16, afk_y + 38, "ZAMANLAYICI XP KORUMAK ICIN DURDURULDU.", 1, fg, 0.94, false)
+            draw_text_hud(mut buf, vw, vh, afk_x + 16, afk_y + 52, "BU SURE SILINSIN MI YOKSA KORUNSUN MU?", 1, dim, 0.90, false)
         } else {
-            draw_text(mut buf, AFK_X + 16, AFK_Y + 38, "TIMER PAUSED TO PROTECT XP AND PURITY.", 1, fg, 0.94, false)
-            draw_text(mut buf, AFK_X + 16, AFK_Y + 52, "DISCARD OR KEEP THE IDLE DURATION?", 1, dim, 0.90, false)
+            draw_text_hud(mut buf, vw, vh, afk_x + 16, afk_y + 38, "TIMER PAUSED TO PROTECT XP AND PURITY.", 1, fg, 0.94, false)
+            draw_text_hud(mut buf, vw, vh, afk_x + 16, afk_y + 52, "DISCARD OR KEEP THE IDLE DURATION?", 1, dim, 0.90, false)
         }
 
-        fill_rect(mut buf, AFK_X + 16, AFK_Y + AFK_H - 36, AFK_W - 32, 1, border_col, 0.95)
+        fill_rect_hud(mut buf, vw, vh, afk_x + 16, afk_y + AFK_H - 36, AFK_W - 32, 1, border_col, 0.95)
         for i in 0..a_boxes.len() {
             let b = a_boxes[i]
             let is_hover = inside(b, hover_x, hover_y)
             let is_disc = b.action == ACT_AFK_DISCARD
-            fill_rect(mut buf, b.x, b.y, b.w, b.h, 0x1B181F, if is_hover { 0.98 } else { 0.85 })
-            draw_border(mut buf, b.x, b.y, b.w, b.h, if is_disc { accent } else { border_col }, 0.95)
+            fill_rect_hud(mut buf, vw, vh, b.x, b.y, b.w, b.h, 0x1B181F, if is_hover { 0.98 } else { 0.85 })
+            draw_border_hud(mut buf, vw, vh, b.x, b.y, b.w, b.h, if is_disc { accent } else { border_col }, 0.95)
             let tw = text_width(b.label, 1)
             let tx = b.x + (b.w - tw) / 2
-            draw_text(mut buf, tx, b.y + 5, b.label, 1, if is_disc || is_hover { fg } else { dim }, 0.96, false)
+            draw_text_hud(mut buf, vw, vh, tx, b.y + 5, b.label, 1, if is_disc || is_hover { fg } else { dim }, 0.96, false)
+        }
+    }
+}
+
+fn top_visible_check(top_a: f64, hud_hidden: bool) -> bool {
+    top_a > 0.05 && !hud_hidden
+}
+
+pub fn draw_hud(
+    mut buf: Vec<u32>,
+    world_idx: u64,
+    timer: TimerState,
+    journal: JournalData,
+    volume_pct: u64,
+    muted: bool,
+    is_tr: bool,
+    show_chrome: f64,
+    journal_open: bool,
+    journal_tab: u64,
+    adding_subject: bool,
+    subject_draft: str,
+    task_typing: bool,
+    task_draft: str,
+    mix_c: f32,
+    mix_r: f32,
+    mix_w: f32,
+    mix_b: f32,
+    hud_hidden: bool,
+    toast_text: str,
+    toast_alpha: f64,
+    hover_x: i64,
+    hover_y: i64,
+    today_ymd: u64,
+    pulse_on: bool,
+    tutorial_open: bool,
+    tutorial_step: u64,
+    afk_prompt_open: bool,
+    afk_pending_ms: u64,
+) {
+    let total = SCENE_W * SCENE_H
+    let hud_buf = Vec.filled<u32>(total, 0)
+    draw_hud_vp(
+        mut hud_buf,
+        SCENE_W.to_i64(),
+        SCENE_H.to_i64(),
+        world_idx,
+        timer,
+        journal,
+        volume_pct,
+        muted,
+        is_tr,
+        show_chrome,
+        journal_open,
+        journal_tab,
+        adding_subject,
+        subject_draft,
+        task_typing,
+        task_draft,
+        mix_c,
+        mix_r,
+        mix_w,
+        mix_b,
+        hud_hidden,
+        toast_text,
+        toast_alpha,
+        hover_x,
+        hover_y,
+        today_ymd,
+        pulse_on,
+        tutorial_open,
+        tutorial_step,
+        afk_prompt_open,
+        afk_pending_ms,
+    )
+    for i in 0..total {
+        let hp = hud_buf[i]
+        let a = (hp >> 24) & 0xFF
+        if a == 255 {
+            buf[i] = hp & 0x00FFFFFF
+        } else if a > 0 {
+            let dp = buf[i]
+            let ia = 255 - a
+            let r = (((hp >> 16) & 0xFF) * a + ((dp >> 16) & 0xFF) * ia) >> 8
+            let g = (((hp >> 8) & 0xFF) * a + ((dp >> 8) & 0xFF) * ia) >> 8
+            let b = ((hp & 0xFF) * a + (dp & 0xFF) * ia) >> 8
+            buf[i] = (r << 16) | (g << 8) | b
         }
     }
 }

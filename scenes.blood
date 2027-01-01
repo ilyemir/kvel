@@ -1152,82 +1152,35 @@ fn alcove_in_pane(lx: i64, ly: i64) -> bool {
     (lx >= 56 && lx < 123) || (lx >= 128 && lx < 194) || (lx >= 199 && lx < 264)
 }
 
-fn alcove_glass_bg(lx: i64, ly: i64) -> u32 {
-    if ly < 58 {
-        0x0B0E14
-    } else if ly < 84 {
-        0x10151E
-    } else if ly < 104 {
-        0x141A24
-    } else if lx >= 152 && lx < 176 && ly >= 104 {
-        0x141A24
-    } else {
-        0x161D28
+fn alcove_rain_occluded(lx: i64, ly: i64, is_break: bool) -> bool {
+    if lx >= 97 && lx <= 120 && ly >= 78 && ly <= 90 {
+        return true
     }
-}
-
-fn alcove_sill_bg(lx: i64, ly: i64) -> u32 {
-    let dx = (lx - 118).to_f64() / 68.0
-    let dy = (ly - 134).to_f64() / 14.0
-    let d_lamp = dx * dx + dy * dy
-    let plank = (ly - 127) % 5
-    if plank == 0 {
-        if d_lamp < 0.25 { 0x8C5A35 } else if d_lamp < 0.55 { 0x63422C } else { 0x1F1A21 }
-    } else if d_lamp < 0.25 {
-        0xE08A44
-    } else if d_lamp < 0.55 {
-        if ((0.55 - d_lamp) / 0.30) > bayer4(lx, ly) { 0xB8743E } else { 0x8C5A35 }
-    } else if d_lamp < 0.95 {
-        if ((0.95 - d_lamp) / 0.40) > bayer4(lx, ly) { 0x8C5A35 } else { 0x63422C }
-    } else if d_lamp < 1.55 {
-        if ((1.55 - d_lamp) / 0.60) > bayer4(lx, ly) { 0x63422C } else { 0x422E25 }
-    } else if ly <= 128 {
-        0x2C2224
-    } else {
-        0x422E25
+    if lx >= 213 && lx <= 230 && ly >= 28 && ly <= 45 {
+        return true
     }
-}
-
-fn alcove_cat1_color(ch: u8) -> u32 {
-    if ch == 46 { 0x592D19 }
-    else if ch == 115 { 0x8F4922 }
-    else if ch == 111 { 0xC76B2E }
-    else if ch == 79 { 0xE08A44 }
-    else if ch == 89 { 0xF0B45A }
-    else if ch == 121 { 0xE99F4E }
-    else if ch == 67 { 0xF2E9DC }
-    else { 0 }
-}
-
-fn alcove_cat2_color(ch: u8) -> u32 {
-    if ch == 46 { 0x1A1D24 }
-    else if ch == 115 { 0x363C48 }
-    else if ch == 109 { 0x586170 }
-    else if ch == 108 { 0x7A8494 }
-    else if ch == 114 { 0x8F99A8 }
-    else if ch == 104 { 0xC5CCD6 }
-    else { 0 }
-}
-
-fn alcove_stamp_row(mut dst: Vec<u32>, x0: i64, ly: i64, row: str, is_cat1: bool) {
-    for rx in 0..row.len() {
-        let ch = row.byte(rx)
-        if ch != 32 {
-            let col = if is_cat1 { alcove_cat1_color(ch) } else { alcove_cat2_color(ch) }
-            if col != 0 {
-                alcove_px2(mut dst, x0 + rx.to_i64(), ly, col)
-            }
-        }
+    if lx >= 105 && lx <= 158 && ly >= 115 && ly <= 127 {
+        return true
     }
+    if lx >= 169 && lx <= (if is_break { 206 } else { 210 }) && ly >= 90 && ly <= 127 {
+        return true
+    }
+    false
 }
 
-fn anim_alcove(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
-    let _ = base
+fn anim_alcove(base: Vec<u32>, alt_break: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: u64, live_mode: bool, steps: i64) {
     let uq = step_u(u, steps)
     let deep_flow = mood == 2
     let is_paused = mood == 3
     let is_break = mood == 4
     let hp = if live_mode { fract_f64(time_secs / 32.0) } else { uq }
+    let has_alt = is_break && alt_break.len() == base.len()
+
+    if has_alt {
+        for i in 0..alt_break.len() {
+            dst[i] = alt_break[i]
+        }
+    }
 
     let u_rain = if is_paused { 0.25 } else { uq }
     let rain_count: i64 = if is_break { 22 } else if deep_flow { 26 } else { 32 }
@@ -1241,9 +1194,9 @@ fn anim_alcove(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: 
         for k in 0..slen {
             let ly = y_head - k
             let lx = lx_hit + (k / 2)
-            if alcove_in_pane(lx, ly) {
+            if alcove_in_pane(lx, ly) && !alcove_rain_occluded(lx, ly, is_break) {
                 let col: u32 = if k == 0 {
-                    if lx < 123 { 0x6A6569 } else { 0x647082 }
+                    if lx < 160 { 0x6A6569 } else { 0x647082 }
                 } else {
                     0x2D3847
                 }
@@ -1268,14 +1221,14 @@ fn anim_alcove(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: 
         }
         let lx = drop_lx[i]
         let ly = 21 + (slip * 100.0).to_i64()
-        if alcove_in_pane(lx, ly) {
-            let warm = lx < 123 && ly > 90
+        if alcove_in_pane(lx, ly) && !alcove_rain_occluded(lx, ly, is_break) {
+            let warm = lx < 156 && ly > 86
             let bead_col: u32 = if warm { 0xE08A44 } else { 0x8F99A8 }
             let trail_col: u32 = if warm { 0x5C422C } else { 0x3A4556 }
-            if alcove_in_pane(lx, ly - 1) {
+            if alcove_in_pane(lx, ly - 1) && !alcove_rain_occluded(lx, ly - 1, is_break) {
                 alcove_px2(mut dst, lx, ly - 1, trail_col)
             }
-            if alcove_in_pane(lx, ly - 2) && (i % 2) == 0 {
+            if alcove_in_pane(lx, ly - 2) && !alcove_rain_occluded(lx, ly - 2, is_break) && (i % 2) == 0 {
                 alcove_px2(mut dst, lx, ly - 2, trail_col)
             }
             alcove_px2(mut dst, lx, ly, bead_col)
@@ -1283,210 +1236,51 @@ fn anim_alcove(base: Vec<u32>, mut dst: Vec<u32>, u: f64, time_secs: f64, mood: 
     }
 
     let lamp_breath = if is_paused {
-        0.5 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.10
+        0.50 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.10
     } else if is_break {
-        0.42 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.06
+        0.40 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.06
     } else {
         0.56 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.08
     }
     let halo_outer: u32 = if deep_flow { 0x4A4E59 } else { 0x8C5A35 }
     let halo_inner: u32 = if is_break { 0xB8743E } else { 0xE08A44 }
-    draw_bayer_halo(mut dst, 174, 218, 38, 0.85, halo_outer, halo_inner, lamp_breath * 0.34)
+    draw_bayer_halo(mut dst, 222, 186, 40, 0.85, halo_outer, halo_inner, lamp_breath * 0.32)
+
+    if !is_break && !has_alt {
+        let inhale = sin_f64(harm_ang(uq, 2, 0.0)) > 0.45
+        if inhale {
+            for lx in 131..146i64 {
+                let c_hi = get_px(base, lx * 2, 116 * 2)
+                if ch_r(c_hi) > 0x70 {
+                    alcove_px2(mut dst, lx, 115, c_hi)
+                }
+            }
+        }
+        let ear_twitch = !is_paused && hp >= 0.62 && hp < 0.67
+        if ear_twitch {
+            let e_col = get_px(base, 193 * 2, 91 * 2)
+            let b_col = get_px(base, 193 * 2, 90 * 2)
+            if ch_r(e_col) > 0x20 || ch_b(e_col) > 0x20 {
+                alcove_px2(mut dst, 192, 90, e_col)
+                alcove_px2(mut dst, 193, 90, b_col)
+            }
+        }
+    }
+
     if deep_flow {
         for ly in 20..126i64 {
             if ly != 64 && ly != 65 && ly != 66 {
-                dither_px2(mut dst, 199 * 2, ly * 2, 0x8F99A8, 0.30)
-                dither_px2(mut dst, 199 * 2 + 1, ly * 2, 0x8F99A8, 0.30)
+                dither_px2(mut dst, 199 * 2, ly * 2, 0x8F99A8, 0.28)
+                dither_px2(mut dst, 199 * 2 + 1, ly * 2, 0x8F99A8, 0.28)
             }
         }
     }
-
-    for ly in 122..139i64 {
-        for lx in 103..146i64 {
-            if ly < 127 {
-                alcove_px2(mut dst, lx, ly, alcove_glass_bg(lx, ly))
-            } else {
-                alcove_px2(mut dst, lx, ly, alcove_sill_bg(lx, ly))
-            }
-        }
-    }
-    for ly in 102..139i64 {
-        for lx in 148..179i64 {
-            if ly < 127 {
-                alcove_px2(mut dst, lx, ly, alcove_glass_bg(lx, ly))
-            } else {
-                alcove_px2(mut dst, lx, ly, alcove_sill_bg(lx, ly))
-            }
-        }
-    }
-
-    for lx in 107..135i64 {
-        alcove_px2(mut dst, lx, 138, 0x1F1A21)
-    }
-    let c1_breath = if is_paused {
-        sin_f64(harm_ang(uq, 2, 0.0)) > 0.2
-    } else {
-        sin_f64(harm_ang(uq, 2, 0.0)) > 0.45
-    }
-    let c1_y: i64 = if !is_break && c1_breath { 124 } else { 125 }
-
-    if !is_break {
-        alcove_stamp_row(mut dst, 106, c1_y + 0,  "      ..    ..                 ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 1,  "     .Yo.  .YO.                ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 2,  "    .oYOo..oOYo.     .....     ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 3,  "    .oYOOYYOOYo.  ..oOYYYO..   ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 4,  "   .oYOYYOOyYYo..oOYYOOsOYOo.  ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 5,  "   .oY.OOYO..oo.oOYOOsOOsOYOo. ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 6,  "   .oOCCOOoOOoOoOYYOOyOOsOYOOo.", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 7,  "   .sOOCCOoOOOOoOYOOsOOyOOsOOo.", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 8,  "   .soooOOoOOoOOoOOyOOsOOooOOo.", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 9,  "    .sssOOOooOOoOOooOOoOOOooo. ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 10, "     .ssOOOOOooooOOooOOOOoss.  ", true)
-        alcove_stamp_row(mut dst, 106, c1_y + 11, "      .ssssssssssssssssooss.   ", true)
-        alcove_stamp_row(mut dst, 106, 137,       "       ...................     ", true)
-        if c1_breath {
-            alcove_stamp_row(mut dst, 106, 136,   "      .ssssssssssssssssooss.   ", true)
-        }
-    } else {
-        let blink_p = fract_f64(hp * 2.0)
-        let eye_open = !(blink_p >= 0.42 && blink_p < 0.56)
-        let stretch = hp >= 0.14 && hp < 0.46
-        let tail_pose = ((uq * 4.0).to_i64()) % 3
-        let hy: i64 = if stretch { 124 } else { 125 }
-        alcove_stamp_row(mut dst, 106, hy + 0,  "      ..    ..                 ", true)
-        alcove_stamp_row(mut dst, 106, hy + 1,  "     .Yo.  .YO.                ", true)
-        alcove_stamp_row(mut dst, 106, hy + 2,  "    .oYOo..oOYo.     .....     ", true)
-        alcove_stamp_row(mut dst, 106, hy + 3,  "    .oYOOYYOOYo.  ..oOYYYO..   ", true)
-        alcove_stamp_row(mut dst, 106, hy + 4,  "   .oYOYYOOyYYo..oOYYOOsOYOo.  ", true)
-        if eye_open {
-            alcove_stamp_row(mut dst, 106, hy + 5, "   .oYC.OYOY.Co.oOYOOsOOsOYOo. ", true)
-        } else {
-            alcove_stamp_row(mut dst, 106, hy + 5, "   .oY.OOYO..oo.oOYOOsOOsOYOo. ", true)
-        }
-        if stretch {
-            alcove_stamp_row(mut dst, 106, 130, "   .oOCCOOoOOoOoOYYOOyOOsOYOOo.", true)
-        }
-        alcove_stamp_row(mut dst, 106, 131,     "   .oOCCOOoOOoOoOYYOOyOOsOYOOo.", true)
-        alcove_stamp_row(mut dst, 106, 132,     "   .sOOCCOoOOOOoOYOOsOOyOOsOOo.", true)
-        alcove_stamp_row(mut dst, 106, 133,     "   .soooOOoOOoOOoOOyOOsOOooOOo.", true)
-        alcove_stamp_row(mut dst, 106, 134,     "    .sssOOOooOOoOOooOOoOOOooo. ", true)
-        alcove_stamp_row(mut dst, 106, 135,     "     .ssOOOOOooooOOooOOOOoss.  ", true)
-        alcove_stamp_row(mut dst, 106, 136,     "      .ssssssssssssssssooss.   ", true)
-        alcove_stamp_row(mut dst, 106, 137,     "       ...................     ", true)
-        if stretch {
-            alcove_stamp_row(mut dst, 105, 135, ".oCCoOO.", true)
-            alcove_stamp_row(mut dst, 105, 136, "........", true)
-        }
-        if tail_pose == 0 {
-            alcove_px2(mut dst, 136, 133, 0x592D19)
-            alcove_px2(mut dst, 136, 132, 0xE08A44)
-            alcove_px2(mut dst, 137, 131, 0xE08A44)
-            alcove_px2(mut dst, 138, 130, 0xF0B45A)
-        } else if tail_pose == 1 {
-            alcove_px2(mut dst, 136, 132, 0xC76B2E)
-            alcove_px2(mut dst, 137, 131, 0xE08A44)
-            alcove_px2(mut dst, 137, 130, 0xF0B45A)
-            alcove_px2(mut dst, 138, 129, 0xF0B45A)
-        } else {
-            alcove_px2(mut dst, 136, 133, 0xC76B2E)
-            alcove_px2(mut dst, 137, 132, 0xE08A44)
-            alcove_px2(mut dst, 138, 132, 0xF0B45A)
-            alcove_px2(mut dst, 139, 131, 0x592D19)
-        }
-    }
-
-    for lx in 153..175i64 {
-        alcove_px2(mut dst, lx, 138, 0x1F1A21)
-    }
-    let ear_twitch = !is_break && !is_paused && hp >= 0.62 && hp < 0.68
-    let paw_tap = is_break && ((hp >= 0.22 && hp < 0.34) || (hp >= 0.58 && hp < 0.70))
-
-    if !is_break {
-        if ear_twitch {
-            alcove_stamp_row(mut dst, 153, 105, "       ..  ..          ", false)
-            alcove_stamp_row(mut dst, 153, 106, "      .lr. .rh.        ", false)
-        } else {
-            alcove_stamp_row(mut dst, 153, 105, "       ..   ..         ", false)
-            alcove_stamp_row(mut dst, 153, 106, "      .lr. .rh.        ", false)
-        }
-        let head_tilt = !is_paused && sin_f64(harm_ang(uq, 2, 0.25)) > 0.55
-        if head_tilt {
-            alcove_stamp_row(mut dst, 153, 107, "       .lmm..ml.       ", false)
-            alcove_stamp_row(mut dst, 153, 108, "       .lmmmmml.       ", false)
-            alcove_stamp_row(mut dst, 153, 109, "       .smmmmhlr.      ", false)
-            alcove_stamp_row(mut dst, 153, 110, "       .smmmmmml.      ", false)
-        } else {
-            alcove_stamp_row(mut dst, 153, 107, "      .lmm..ml.        ", false)
-            alcove_stamp_row(mut dst, 153, 108, "      .lmmmmml.        ", false)
-            alcove_stamp_row(mut dst, 153, 109, "      .smmmmhlr.       ", false)
-            alcove_stamp_row(mut dst, 153, 110, "      .smmmmmml.       ", false)
-        }
-    } else {
-        alcove_stamp_row(mut dst, 153, 105, "      ..   ..          ", false)
-        alcove_stamp_row(mut dst, 153, 106, "     .hr. .rl.         ", false)
-        alcove_stamp_row(mut dst, 153, 107, "     .lm..mml.         ", false)
-        alcove_stamp_row(mut dst, 153, 108, "     .lmmmmml.         ", false)
-        alcove_stamp_row(mut dst, 153, 109, "    .rlhmmmms.         ", false)
-        alcove_stamp_row(mut dst, 153, 110, "     .lmmmmms.         ", false)
-    }
-
-    alcove_stamp_row(mut dst, 153, 111, "       .smmmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 112, "      .smmmmmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 113, "     .smmmmmmml.       ", false)
-    alcove_stamp_row(mut dst, 153, 114, "    .smmmmmmmml.       ", false)
-    alcove_stamp_row(mut dst, 153, 115, "   .smmmmmmmmml.       ", false)
-    alcove_stamp_row(mut dst, 153, 116, "   .smmmmmmmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 117, "  .smmmmmmmmmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 118, "  .smmmmmmmmmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 119, "  .smmmmmmmmmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 120, "  .smmmmmmmmmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 121, "  .smmmmmmmmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 122, "  .smmmmmmmmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 123, "  .smmmmmmmmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 124, "  .lmmmmmssmmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 125, "  .lmmmmms.mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 126, "  .lmmmmms.mmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 127, "  .smmmmms.mmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 128, "  .smmmmms.mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 129, "  .smmmmms.mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 130, "  .smmmmss.mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 131, "  .smmmms..mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 132, "  .lmmmms..mmls.       ", false)
-    alcove_stamp_row(mut dst, 153, 133, "  .smmmms..mmms.       ", false)
-    alcove_stamp_row(mut dst, 153, 134, "  .smmmss..lmms.       ", false)
-    if paw_tap {
-        alcove_stamp_row(mut dst, 153, 135, "   .mmmss..smmss.      ", false)
-        alcove_stamp_row(mut dst, 153, 136, "   .sssss..sssss.      ", false)
-        alcove_stamp_row(mut dst, 153, 137, "    .....  .....       ", false)
-        alcove_stamp_row(mut dst, 148, 127, " ........", false)
-        alcove_stamp_row(mut dst, 148, 128, ".hlmmmmmm", false)
-        alcove_stamp_row(mut dst, 148, 129, ".ssssssmm", false)
-        alcove_stamp_row(mut dst, 148, 130, " ......  ", false)
-    } else {
-        alcove_stamp_row(mut dst, 153, 135, " .hlmmmss..smmss.      ", false)
-        alcove_stamp_row(mut dst, 153, 136, " .sssssss..sssss.      ", false)
-        alcove_stamp_row(mut dst, 153, 137, "  .......  .....       ", false)
-    }
-
-    let c2_tail_sway: i64 = if is_break {
-        (sin_f64(harm_ang(uq, 2, 0.0)) * 1.0).to_i64()
-    } else {
-        0
-    }
-    alcove_px2(mut dst, 169, 135, 0x363C48)
-    alcove_px2(mut dst, 170, 135, 0x586170)
-    alcove_px2(mut dst, 171, 135, 0x586170)
-    alcove_px2(mut dst, 172, 135, 0x586170)
-    alcove_px2(mut dst, 173, 135, 0x7A8494)
-    alcove_px2(mut dst, 174, 134, 0x7A8494)
-    alcove_px2(mut dst, 175, 133 + c2_tail_sway, 0x8F99A8)
-    alcove_px2(mut dst, 175, 132 + c2_tail_sway, 0x7A8494)
-    alcove_px2(mut dst, 174, 131 + c2_tail_sway, 0x8F99A8)
 }
 
-pub fn render_world_frame_ex(
+pub fn render_world_frame_alt(
     world_idx: u64,
     base: Vec<u32>,
+    alt: Vec<u32>,
     mut dst: Vec<u32>,
     time_secs: f64,
     mood: u64,
@@ -1512,8 +1306,21 @@ pub fn render_world_frame_ex(
     } else if w == 5 {
         anim_shiro(base, mut dst, u, time_secs, mood, live_mode, steps)
     } else {
-        anim_alcove(base, mut dst, u, time_secs, mood, live_mode, steps)
+        anim_alcove(base, alt, mut dst, u, time_secs, mood, live_mode, steps)
     }
+}
+
+pub fn render_world_frame_ex(
+    world_idx: u64,
+    base: Vec<u32>,
+    mut dst: Vec<u32>,
+    time_secs: f64,
+    mood: u64,
+    live_mode: bool,
+    eco_steps: i64,
+) {
+    let empty_alt = Vec.with_capacity<u32>(0)
+    render_world_frame_alt(world_idx, base, empty_alt, mut dst, time_secs, mood, live_mode, eco_steps)
 }
 
 pub fn render_world_frame(
