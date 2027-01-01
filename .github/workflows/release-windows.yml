@@ -19,7 +19,9 @@ jobs:
       - name: Install LLVM (clang + lld-link)
         shell: pwsh
         run: |
-          winget install --id LLVM.LLVM -e --silent
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            winget install --id LLVM.LLVM -e --silent --source winget --accept-source-agreements --accept-package-agreements
+          }
           "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install Blood toolchain
@@ -69,7 +71,6 @@ jobs:
           path: dist/vigil-*-windows-*
 
       - name: Attach Windows assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
