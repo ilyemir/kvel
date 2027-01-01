@@ -123,21 +123,21 @@ Every world loops seamlessly every **`16.0s`** (`32.0s` macro cadence in live mo
 
 ### Debian / Ubuntu (`.deb`, Recommended)
 
-Download `kvel_2.0.1_amd64.deb` from [Releases](https://github.com/ilyemir/kvel/releases):
+Download `kvel_2.0.2_amd64.deb` from [Releases](https://github.com/ilyemir/kvel/releases):
 
 ```bash
-sudo apt install ./kvel_2.0.1_amd64.deb
+sudo apt install ./kvel_2.0.2_amd64.deb
 ```
 
 Installs `/usr/bin/kvel`, `/usr/share/kvel/` (scenes, audio, Waybar and Hyprland snippets, GNOME extension bundle), `/usr/share/applications/kvel.desktop`, and icons in `/usr/share/icons/hicolor/`.
 
 ### Linux Tarball
 
-Download `kvel-v2.0.1-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/kvel/releases):
+Download `kvel-v2.0.2-linux-x86_64.tar.gz` from [Releases](https://github.com/ilyemir/kvel/releases):
 
 ```bash
-tar -xzf kvel-v2.0.1-linux-x86_64.tar.gz
-cd kvel-v2.0.1-linux-x86_64
+tar -xzf kvel-v2.0.2-linux-x86_64.tar.gz
+cd kvel-v2.0.2-linux-x86_64
 ./install.sh
 ```
 
@@ -146,7 +146,7 @@ cd kvel-v2.0.1-linux-x86_64
 ### Windows
 
 1. Open the [latest KVEL release](https://github.com/ilyemir/kvel/releases/latest).
-2. Download **`kvel-2.0.1-windows-setup.exe`** (or run **`windows/Install-KVEL.bat`**, no admin rights needed).
+2. Download **`kvel-2.0.2-windows-setup.exe`** (or run **`windows/Install-KVEL.bat`**, no admin rights needed).
 3. For the portable `.zip`, extract all files and run **`Launch-KVEL.bat`** (or `kvel.exe`).
 
 ### Build from Source
@@ -167,7 +167,7 @@ To build the Debian package locally:
 
 ```bash
 ./packaging/build-deb.sh
-# Outputs dist/kvel_2.0.1_amd64.deb
+# Outputs dist/kvel_2.0.2_amd64.deb
 ```
 
 ---

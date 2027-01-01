@@ -1,5 +1,5 @@
 #define MyAppName "KVEL"
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.0.2"
 #define MyAppPublisher "ilyemir"
 #define MyAppURL "https://github.com/ilyemir/kvel"
 #define MyAppExeName "kvel.exe"

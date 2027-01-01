@@ -2,6 +2,13 @@
 
 All notable changes to KVEL are documented in this file. Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [2.0.2] - 2027-01-01
+
+### Changed
+- **World 7 (`Alcove` / `Pervaz`) Scene & Palette Upgrade:** Replaced procedural flat room geometry with a richer, quantized `320x180` -> `640x360` pixel-art night study interior (three-pane wooden window with latch, overhead utility wire, layered rainy city skyline, crescent moon, articulated brass lamp, stacked books with steaming ceramic mug, potted plant, drawers, and recessed bookshelf).
+- **Darker Cat Palettes & Pixel-Aware Contact Shadows:** Shifted the orange tabby coat to a richer, darker burnt-orange/amber palette (with muted warm buff chin/paw accents) and shifted the grey cat coat to a moodier slate/charcoal grey with a subtle warm lamp-bounce rim and grounded pixel-aware contact shadows.
+- **Expanded `Alcove` Rain & Living Accents:** Added 2-plane exterior rain, pause-and-slip glass droplets aligned to the new window panes, subtle distant apartment window twinkle, gentle curling mug steam wisp, and breathing lamp halo centered on the bulb (`(160, 188)`). Refreshed `assets/screenshots/world-alcove.gif` and `assets/screenshots/kvel-reel.gif`.
+
 ## [2.0.1] - 2027-01-01
 
 ### Fixed

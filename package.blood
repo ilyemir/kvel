@@ -1,6 +1,6 @@
 Package {
     name: "kvel"
-    version: "2.0.1"
+    version: "2.0.2"
     entry: "kvel.main"
     caps: [.Fs, .Env, .Stdio]
     test_caps: [.Fs, .Env, .Stdio]

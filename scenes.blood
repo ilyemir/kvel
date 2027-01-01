@@ -1143,26 +1143,20 @@ fn alcove_px2(mut dst: Vec<u32>, lx: i64, ly: i64, col: u32) {
 }
 
 fn alcove_in_pane(lx: i64, ly: i64) -> bool {
-    if ly < 19 || ly >= 127 {
+    if ly < 21 || ly >= 112 {
         return false
     }
-    if ly >= 64 && ly <= 66 {
-        return false
-    }
-    (lx >= 56 && lx < 123) || (lx >= 128 && lx < 194) || (lx >= 199 && lx < 264)
+    (lx >= 73 && lx < 122) || (lx >= 132 && lx < 188) || (lx >= 198 && lx < 247)
 }
 
 fn alcove_rain_occluded(lx: i64, ly: i64, is_break: bool) -> bool {
-    if lx >= 97 && lx <= 120 && ly >= 78 && ly <= 90 {
+    if lx >= 69 && lx <= 93 && ly >= 82 && ly <= 102 {
         return true
     }
-    if lx >= 213 && lx <= 230 && ly >= 28 && ly <= 45 {
+    if lx >= 213 && lx <= 227 && ly >= 31 && ly <= 47 {
         return true
     }
-    if lx >= 105 && lx <= 158 && ly >= 115 && ly <= 127 {
-        return true
-    }
-    if lx >= 169 && lx <= (if is_break { 206 } else { 210 }) && ly >= 90 && ly <= 127 {
+    if lx >= 166 && lx <= (if is_break { 203 } else { 208 }) && ly >= 92 && ly <= 112 {
         return true
     }
     false
@@ -1183,29 +1177,46 @@ fn anim_alcove(base: Vec<u32>, alt_break: Vec<u32>, mut dst: Vec<u32>, u: f64, t
     }
 
     let u_rain = if is_paused { 0.25 } else { uq }
-    let rain_count: i64 = if is_break { 22 } else if deep_flow { 26 } else { 32 }
+    // Far subtle rain plane
+    let far_count: i64 = if is_break { 14 } else { 20 }
+    for i in 0..far_count {
+        let lx_hit = 74 + (hash2(i, 211) * 172.0).to_i64()
+        let seed_t = hash2(i, 229)
+        let tl = fract_f64(seed_t + u_rain * 3.0)
+        let ly = (21.0 + tl * 90.0).to_i64()
+        if alcove_in_pane(lx_hit, ly) && !alcove_rain_occluded(lx_hit, ly, is_break) {
+            alcove_px2(mut dst, lx_hit, ly, 0x243140)
+            if alcove_in_pane(lx_hit, ly - 1) && !alcove_rain_occluded(lx_hit, ly - 1, is_break) {
+                alcove_px2(mut dst, lx_hit, ly - 1, 0x1B2531)
+            }
+        }
+    }
+
+    // Near angled rain streaks
+    let rain_count: i64 = if is_break { 18 } else if deep_flow { 24 } else { 28 }
     for i in 0..rain_count {
-        let lx_hit = 58 + (hash2(i, 311) * 204.0).to_i64()
+        let lx_hit = 74 + (hash2(i, 311) * 172.0).to_i64()
         let seed_t = hash2(i, 337)
         let spd: f64 = if (i % 3) == 0 { 6.0 } else { 4.0 }
         let tl = fract_f64(seed_t + u_rain * spd)
-        let y_head = (19.0 + tl * 108.0).to_i64()
+        let y_head = (21.0 + tl * 91.0).to_i64()
         let slen: i64 = if (i % 4) == 0 { 4 } else { 3 }
         for k in 0..slen {
             let ly = y_head - k
             let lx = lx_hit + (k / 2)
             if alcove_in_pane(lx, ly) && !alcove_rain_occluded(lx, ly, is_break) {
                 let col: u32 = if k == 0 {
-                    if lx < 160 { 0x6A6569 } else { 0x647082 }
+                    if lx < 122 { 0x6A6466 } else { 0x5E6B7D }
                 } else {
-                    0x2D3847
+                    0x2A3544
                 }
                 alcove_px2(mut dst, lx, ly, col)
             }
         }
     }
 
-    let drop_lx: [i64; 9] = [66, 92, 114, 134, 150, 184, 210, 228, 250]
+    // Sliding pause-and-slip droplets on the glass
+    let drop_lx: [i64; 9] = [78, 98, 114, 138, 152, 168, 206, 224, 240]
     let drop_k: [i64; 9] = [1, 2, 1, 2, 1, 2, 1, 2, 4]
     for i in 0..9 {
         let seed = hash2(i.to_i64(), 401)
@@ -1220,11 +1231,11 @@ fn anim_alcove(base: Vec<u32>, alt_break: Vec<u32>, mut dst: Vec<u32>, u: f64, t
             0.40 + smoothstep_f64((tl - 0.65) / 0.35) * 0.60
         }
         let lx = drop_lx[i]
-        let ly = 21 + (slip * 100.0).to_i64()
+        let ly = 23 + (slip * 86.0).to_i64()
         if alcove_in_pane(lx, ly) && !alcove_rain_occluded(lx, ly, is_break) {
-            let warm = lx < 156 && ly > 86
-            let bead_col: u32 = if warm { 0xE08A44 } else { 0x8F99A8 }
-            let trail_col: u32 = if warm { 0x5C422C } else { 0x3A4556 }
+            let warm = lx < 118 && ly > 76
+            let bead_col: u32 = if warm { 0xC87838 } else { 0x7B8696 }
+            let trail_col: u32 = if warm { 0x4E3826 } else { 0x333E4D }
             if alcove_in_pane(lx, ly - 1) && !alcove_rain_occluded(lx, ly - 1, is_break) {
                 alcove_px2(mut dst, lx, ly - 1, trail_col)
             }
@@ -1235,44 +1246,68 @@ fn anim_alcove(base: Vec<u32>, alt_break: Vec<u32>, mut dst: Vec<u32>, u: f64, t
         }
     }
 
-    let lamp_breath = if is_paused {
-        0.50 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.10
-    } else if is_break {
-        0.40 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.06
-    } else {
-        0.56 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.08
+    // Subtle distant apartment window twinkle
+    let win_x: [i64; 5] = [89, 118, 139, 233, 242]
+    let win_y: [i64; 5] = [78, 90, 90, 100, 100]
+    for i in 0..5 {
+        let p = sin_f64(harm_ang(uq, 1 + (i % 2).to_i64(), i.to_f64() * 0.31)) * 0.5 + 0.5
+        if p > 0.65 {
+            dither_px2(mut dst, win_x[i] * 2, win_y[i] * 2, 0xC48A4B, (p - 0.55) * 0.9)
+            dither_px2(mut dst, win_x[i] * 2 + 1, win_y[i] * 2, 0xC48A4B, (p - 0.55) * 0.9)
+        }
     }
-    let halo_outer: u32 = if deep_flow { 0x4A4E59 } else { 0x8C5A35 }
-    let halo_inner: u32 = if is_break { 0xB8743E } else { 0xE08A44 }
-    draw_bayer_halo(mut dst, 222, 186, 40, 0.85, halo_outer, halo_inner, lamp_breath * 0.32)
+
+    // Gentle curling ceramic mug steam wisp on stacked books
+    let u_steam = if is_paused { 0.15 } else { uq }
+    for i in 0..3i64 {
+        let st = fract_f64(u_steam * 2.0 + i.to_f64() * 0.33)
+        let sy = 109 - (st * 11.0).to_i64()
+        let sx = 235 + (sin_f64(st * TAU + i.to_f64()) * 1.4).to_i64()
+        if sy >= 96 && sy <= 109 {
+            let fade = if st < 0.25 { st / 0.25 } else { (1.0 - st) / 0.75 }
+            let col: u32 = if fade > 0.45 { 0x625B58 } else { 0x3D393B }
+            dither_px2(mut dst, sx * 2, sy * 2, col, fade * 0.75)
+            dither_px2(mut dst, sx * 2 + 1, sy * 2, col, fade * 0.75)
+        }
+    }
+
+    // Warm desk lamp breathing halo centered on bulb (80, 94) -> (160, 188)
+    let lamp_breath = if is_paused {
+        0.48 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.10
+    } else if is_break {
+        0.38 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.06
+    } else {
+        0.54 + sin_f64(harm_ang(uq, 2, 0.0)) * 0.08
+    }
+    let halo_outer: u32 = if deep_flow { 0x4A4E59 } else { 0x784826 }
+    let halo_inner: u32 = if is_break { 0xA86430 } else { 0xD17E38 }
+    draw_bayer_halo(mut dst, 160, 188, 38, 0.85, halo_outer, halo_inner, lamp_breath * 0.28)
 
     if !is_break && !has_alt {
         let inhale = sin_f64(harm_ang(uq, 2, 0.0)) > 0.45
         if inhale {
-            for lx in 131..146i64 {
-                let c_hi = get_px(base, lx * 2, 116 * 2)
-                if ch_r(c_hi) > 0x70 {
-                    alcove_px2(mut dst, lx, 115, c_hi)
+            for lx in 117..128i64 {
+                let c_hi = get_px(base, lx * 2, 118 * 2)
+                if ch_r(c_hi) > 0x60 {
+                    alcove_px2(mut dst, lx, 117, c_hi)
                 }
             }
         }
         let ear_twitch = !is_paused && hp >= 0.62 && hp < 0.67
         if ear_twitch {
-            let e_col = get_px(base, 193 * 2, 91 * 2)
-            let b_col = get_px(base, 193 * 2, 90 * 2)
+            let e_col = get_px(base, 194 * 2, 93 * 2)
+            let b_col = get_px(base, 194 * 2, 92 * 2)
             if ch_r(e_col) > 0x20 || ch_b(e_col) > 0x20 {
-                alcove_px2(mut dst, 192, 90, e_col)
-                alcove_px2(mut dst, 193, 90, b_col)
+                alcove_px2(mut dst, 193, 92, e_col)
+                alcove_px2(mut dst, 194, 92, b_col)
             }
         }
     }
 
     if deep_flow {
-        for ly in 20..126i64 {
-            if ly != 64 && ly != 65 && ly != 66 {
-                dither_px2(mut dst, 199 * 2, ly * 2, 0x8F99A8, 0.28)
-                dither_px2(mut dst, 199 * 2 + 1, ly * 2, 0x8F99A8, 0.28)
-            }
+        for ly in 22..111i64 {
+            dither_px2(mut dst, 198 * 2, ly * 2, 0x7B8696, 0.24)
+            dither_px2(mut dst, 198 * 2 + 1, ly * 2, 0x7B8696, 0.24)
         }
     }
 }

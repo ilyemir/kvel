@@ -302,7 +302,7 @@ fn export_hud_previews() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
 }
 
 fn print_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("KVEL v2.0.1 - Minimalist pixel-art study timer (Blood)\n\n")?
+    std.sys.Stdio.write_out("KVEL v2.0.2 - Minimalist pixel-art study timer (Blood)\n\n")?
     std.sys.Stdio.write_out("Usage: kvel [OPTIONS]\n\n")?
     std.sys.Stdio.write_out("Launch Options:\n")?
     std.sys.Stdio.write_out("  --world <1-7|slug>        Select world (campfire, sakura, dusk, midnight, payphone, shiro, alcove)\n")?
@@ -461,7 +461,7 @@ fn run_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, Platform } fa
             print_help()?
             return 0
         } else if a == "-v" || a == "--version" {
-            std.sys.Stdio.write_out("kvel 2.0.1\n")?
+            std.sys.Stdio.write_out("kvel 2.0.2\n")?
             return 0
         } else if a == "--waybar" {
             let _ = Platform.kvel_cli_print_status(1)
