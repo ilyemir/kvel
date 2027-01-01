@@ -27,8 +27,15 @@ jobs:
       - name: Install Blood toolchain
         shell: pwsh
         run: |
-          iex ((New-Object System.Net.WebClient).DownloadString('https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1'))
-          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $script = Join-Path $env:TEMP "install-blood.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $script -UseBasicParsing
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Version "0.0.28" -NoPathUpdate
+          $bloodBin = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin"
+          if (-not (Test-Path (Join-Path $bloodBin "blood.exe"))) {
+            throw "blood.exe not found at $bloodBin"
+          }
+          $bloodBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $bloodBin "blood.exe") --version
 
       - name: Check, test, and build vigil.exe
         shell: pwsh
